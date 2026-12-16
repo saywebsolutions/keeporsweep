@@ -5,6 +5,7 @@
 <div id="keeporsweep"
 	data-files="<?php p($_['files']); ?>"
 	data-dav="<?php p($_['dav']); ?>"
+	data-trash="<?php p($_['trash']); ?>"
 	data-preview="<?php p($_['preview']); ?>"
 	data-open="<?php p($_['open']); ?>"
 	data-pdf="<?php p($_['pdf']); ?>">
@@ -15,14 +16,18 @@
 	<div class="actions">
 		<button type="button" class="sweep" title="Left arrow or Delete" disabled>Sweep</button>
 		<button type="button" class="keep" title="Right arrow, Space or Enter" disabled>Keep</button>
+		<button type="button" class="undo" title="Ctrl+Z" disabled>Undo</button>
 	</div>
 </div>
 <template id="keeporsweep-card">
 	<article class="card" inert>
+		<header>
+			<div class="about">
+				<div class="path"></div>
+				<div class="detail"></div>
+			</div>
+			<div class="size"></div>
+		</header>
 		<div class="view"></div>
-		<footer>
-			<a class="name" target="_blank" rel="noopener" title="Open in Files"></a>
-			<div class="detail"></div>
-		</footer>
 	</article>
 </template>

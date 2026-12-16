@@ -27,9 +27,15 @@ class PageController extends Controller {
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function index(): TemplateResponse {
+		$dav = $this->urlGenerator->getWebroot() . '/remote.php/dav';
+		$user = rawurlencode((string)$this->userId);
+
 		$response = new TemplateResponse($this->appName, 'index', [
 			'files' => $this->urlGenerator->linkToRoute('keeporsweep.api.files'),
-			'dav' => $this->urlGenerator->getWebroot() . '/remote.php/dav/files/' . rawurlencode((string)$this->userId),
+			'dav' => $dav . '/files/' . $user,
+			'trash' => $this->appManager->isEnabledForUser('files_trashbin')
+				? $dav . '/trashbin/' . $user
+				: '',
 			'preview' => $this->urlGenerator->linkToRoute('core.Preview.getPreviewByFileId'),
 			'open' => $this->urlGenerator->linkToRoute('files.view.index'),
 			'pdf' => $this->appManager->isEnabledForUser('files_pdfviewer')

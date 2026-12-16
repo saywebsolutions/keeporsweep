@@ -12,9 +12,9 @@ A fork of [keeporsweep/keeporsweep](https://github.com/keeporsweep/keeporsweep) 
 | Text, Markdown, CSV, code, HTML source | The first 64 KB, as plain text |
 | Anything else | Nextcloud's preview if it has one, otherwise an icon |
 
-The file name opens the file in Files. Only files you are allowed to delete are shown. Swept files go to Nextcloud's deleted files, if that app is on.
+The file name opens the file in Files. A folder in its path brings up that folder, with what is in it and its total size: sweep it whole, or keep it to go back to the file. Only files you are allowed to delete are shown. Swept files go to Nextcloud's deleted files, if that app is on, and Undo brings them back from there.
 
-**Keys:** → Space Enter to keep, ← Delete to sweep. While a player has focus, keys control the player.
+**Keys:** → Space Enter to keep, ← Delete to sweep, Ctrl+Z to undo. While a player has focus, keys control the player.
 
 ## Install
 
