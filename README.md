@@ -1,32 +1,36 @@
-<p align="center">
-    <img src="https://raw.githubusercontent.com/keeporsweep/keeporsweep.net/master/images/icon-256.png" height="128">
-</p>
-<h3 align="center"><a href="http://keeporsweep.net">Keep or Sweep</a></h3>
-<p align="center">Randomly declutter your <a href="https://nextcloud.com">Nextcloud</a>!<p>
-<p align="center">
-    <img src="https://raw.githubusercontent.com/keeporsweep/keeporsweep.net/master/images/screenshot-nextcloud.png" height="500">
-</p>
+# Keep or Sweep
 
+Declutter your Nextcloud one random file at a time: look at it, then keep it or sweep it.
 
+A fork of [keeporsweep/keeporsweep](https://github.com/keeporsweep/keeporsweep) that shows files in place, so you can check what a file is before you decide.
+
+| File | Shown as |
+| --- | --- |
+| Images | The picture; GIF and WebP move |
+| Video, audio | A player, for formats the browser can play |
+| PDF | Nextcloud's PDF viewer |
+| Text, Markdown, CSV, code, HTML source | The first 64 KB, as plain text |
+| Anything else | Nextcloud's preview if it has one, otherwise an icon |
+
+The file name opens the file in Files. Only files you are allowed to delete are shown. Swept files go to Nextcloud's deleted files, if that app is on.
+
+**Keys:** → Space Enter to keep, ← Delete to sweep. While a player has focus, keys control the player.
 
 ## Install
 
-This is the [☁️Nextcloud app](https://apps.nextcloud.com/apps/keeporsweep). You can easily install it from inside your Nextcloud through the app management.
+Nextcloud 33 to 35. Put this folder in `apps/` or `custom_apps/` as `keeporsweep`, then run `occ app:enable keeporsweep`.
 
-There’s also a [desktop app for ⊞Windows, 🍏macOS & 🐧Linux](https://github.com/keeporsweep/keeporsweep-desktop#keep-or-sweep), and more info at [🔀keeporsweep.net](http://keeporsweep.net).
+## Develop
 
+There is no build step.
 
-
-## Contribute
-
-Contributions are always welcome! 😍 Check out the [list of issues](https://github.com/keeporsweep/keeporsweep/issues) and see what you like to contribute. We use [Vue.js](https://vuejs.org/) as Javascript framework and [Animate.css](https://daneden.github.io/animate.css/) for the animations.
-
-
-### Development setup
-
-1. Clone this app into your `nextcloud/apps/` folder:
 ```
-git clone https://github.com/keeporsweep/keeporsweep.git
+docker compose up -d
+docker compose exec -u www-data nextcloud php occ app:enable keeporsweep
 ```
-2. Enable it from the apps management inside Nextcloud
-3. Get hacking 🎉
+
+Open http://localhost:8091 and sign in as admin / admin.
+
+## License
+
+AGPL. Original app by Martin Stadler, Jan C. Borchardt and Camila Ayres.

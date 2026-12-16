@@ -1,87 +1,69 @@
 <?php
+
+declare(strict_types=1);
+
 namespace OCA\KeepOrSweep\Controller;
 
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\Files\Folder;
+use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
 use OCP\IRequest;
-use OC\Files\Filesystem;
+use Psr\Log\LoggerInterface;
 
 class ApiController extends Controller {
-
-	private IRootFolder $rootFolder;
-	private ?string $userId;
-
-	public function __construct($appName, IRequest $request, IRootFolder $rootFolder, ?string $userId = null) {
+	public function __construct(
+		string $appName,
+		IRequest $request,
+		private IRootFolder $rootFolder,
+		private IMimeTypeDetector $mimeTypes,
+		private LoggerInterface $logger,
+		private ?string $userId,
+	) {
 		parent::__construct($appName, $request);
-		$this->rootFolder = $rootFolder;
-		$this->userId = $userId;
 	}
 
 	/**
-	 * @NoAdminRequired
+	 * Every file the user is able to sweep, and an icon for each type among them.
 	 */
+	#[NoAdminRequired]
 	public function files(): DataResponse {
-		// Collect all files for the current user
-		$fileInfos = $this->getFilesRecursive();
+		$root = $this->rootFolder->getUserFolder($this->userId);
+		$files = [];
+		$icons = [];
 
-		// Manually format file info instead of using the removed
-		// \OCA\Files\Helper::formatFileInfos()
-		$results = [];
-		foreach ($fileInfos as $fileInfo) {
-			// Basic fields that the frontend actually uses
-			$entry = [
-				'id'       => $fileInfo->getId(),
-				'name'     => $fileInfo->getName(),
-				'mimetype' => $fileInfo->getMimetype(),
-				'mtime'    => $fileInfo->getMTime() * 1000, // ms, similar to core helper
-				'size'     => $fileInfo->getSize(),
-				'type'     => $fileInfo->getType(),
+		foreach ($this->walk($root) as $file) {
+			$mime = $file->getMimetype();
+			$files[] = [
+				'id' => $file->getId(),
+				'path' => $root->getRelativePath($file->getPath()),
+				'mime' => $mime,
+				'size' => $file->getSize(),
+				'mtime' => $file->getMTime(),
 			];
-
-			// Add relative path (directory only, no filename)
-			$path = $this->getRelativePath($fileInfo->getPath());
-			$entry['path'] = $path;
-
-			$results[] = $entry;
+			$icons[$mime] ??= $this->mimeTypes->mimeTypeIcon($mime);
 		}
 
-		return new DataResponse($results);
+		return new DataResponse(['files' => $files, 'icons' => (object)$icons]);
 	}
 
-	/**
-	 * Recursively collect FileInfo objects under the given path.
-	 *
-	 * @param array $results
-	 * @param string $path
-	 * @return array
-	 */
-	private function getFilesRecursive(array &$results = [], string $path = ''): array {
-		$userFolder = $this->rootFolder->getUserFolder($this->userId);
-		$dirNode = $userFolder->get($path);
-		$files = $dirNode->getDirectoryListing();
+	private function walk(Folder $folder): \Generator {
+		try {
+			$nodes = $folder->getDirectoryListing();
+		} catch (\Exception $e) {
+			// One unreachable external storage must not hide everything else
+			$this->logger->warning('Skipped a folder that cannot be read', ['exception' => $e]);
+			return;
+		}
 
-		foreach ($files as $file) {
-			if ($file->getType() === 'dir') {
-				$this->getFilesRecursive($results, $path . '/' . $file->getName());
-			} else {
-				$results[] = $file->getFileInfo();
+		foreach ($nodes as $node) {
+			if ($node instanceof Folder) {
+				yield from $this->walk($node);
+			} elseif ($node->isReadable() && $node->isDeletable()) {
+				yield $node;
 			}
 		}
-
-		return $results;
-	}
-
-	/**
-	 * Convert an absolute path to a path relative to the user view,
-	 * then strip the filename so we only keep the directory portion.
-	 *
-	 * @param string $path
-	 * @return string
-	 */
-	private function getRelativePath(string $path): string {
-		$relative = Filesystem::getView()->getRelativePath($path);
-		// remove the basename (file name) from the path, keep trailing slash semantics
-		return substr($relative, 0, strlen($relative) - strlen(basename($relative)));
 	}
 }

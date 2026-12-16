@@ -1,321 +1,286 @@
-var KeepOrSweep = KeepOrSweep || {};
+(function () {
+	'use strict'
 
-(function (window, OC, exports, undefined) {
-    'use strict';
+	const TEXT_LIMIT = 64 * 1024
 
-    var Manager = function () {
-        // IMPORTANT: initialize list
-        this._list = [];
-    };
+	// Text that is not filed under text/*
+	const TEXT_TYPES = /^(text\/|message\/rfc822$|application\/(.+\+)?(json|xml|yaml|x-yaml|toml|javascript|x-javascript|typescript|sql|x-sql|x-php|x-sh|x-shellscript|x-perl|x-tex|x-subrip)$)/
 
-    Manager.prototype = {
+	// Images every browser draws by itself. The ones that can move skip the
+	// preview, which would freeze them.
+	const WEB_IMAGES = /^image\/(jpeg|png|gif|webp|avif|bmp)$/
+	const MOVING_IMAGES = /^image\/(gif|webp)$/
 
-        _currentIndex: 0,
-        _containerBefore: 4,
-        _containerCurrent: 1,
-        _containerAfter: 2,
-        _containerActive: '.active .element-preview',
-        _previewSize: 500,
+	let app, stack, message, error, sweepButton, keepButton, template, urls
+	let icons = {}
+	let files = []
+	let current = null // { file, card }
+	let upcoming = null
 
-        load: function () {
-            return this._loadList();
-        },
+	function element(tag, properties) {
+		return Object.assign(document.createElement(tag), properties)
+	}
 
-        _loadList: function () {
-            var self = this;
+	function davUrl(file) {
+		return urls.dav + file.path.split('/').map(encodeURIComponent).join('/')
+	}
 
-            var baseUrl = OC.generateUrl('/apps/keeporsweep');
-            return fetch(baseUrl + '/files', {
-                credentials: 'same-origin',
-                headers: {
-                    'requesttoken': OC.requestToken
-                }
-            })
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error('Request failed with status ' + response.status);
-                    }
-                    return response.json();
-                })
-                .then(function (result) {
-                    if (!Array.isArray(result)) {
-                        console.error('KeepOrSweep: expected array from /files, got', result);
-                        self._list = [];
-                        self._currentIndex = 0;
-                        return;
-                    }
+	function previewUrl(file) {
+		return urls.preview + '?' + new URLSearchParams({
+			fileId: file.id, x: 1600, y: 1600, a: 1, forceIcon: 0,
+		})
+	}
 
-                    // Avoid depending on underscore (_.shuffle)
-                    self._list = result.slice().sort(function () {
-                        return Math.random() - 0.5;
-                    });
-                    self._currentIndex = 0;
-                })
-                .catch(function (err) {
-                    console.error('KeepOrSweep: failed to load list', err);
-                    self._list = [];
-                    self._currentIndex = 0;
-                });
-        },
+	/* Views: one function for each way to show a file */
 
-        _onPreviewLoad: function (url) {
-            var el = document.querySelector(this._containerActive);
-            if (el) {
-                el.setAttribute('style', 'background-image:url("' + url + '")');
-            }
-        },
+	// The first picture that loads: preview, the image itself, type icon
+	function showPicture(view, file) {
+		const sources = [previewUrl(file)]
+		if (WEB_IMAGES.test(file.mime)) {
+			if (MOVING_IMAGES.test(file.mime)) {
+				sources.unshift(davUrl(file))
+			} else {
+				sources.push(davUrl(file))
+			}
+		}
 
-        _loadPreview: function (index) {
-            var self = this;
+		const image = element('img', { alt: '', draggable: false })
+		image.onerror = () => {
+			if (sources.length) {
+				image.src = sources.shift()
+			} else {
+				image.onerror = null
+				image.className = 'icon'
+				image.src = icons[file.mime]
+			}
+		}
+		image.src = sources.shift()
+		view.replaceChildren(image)
+	}
 
-            if (!Array.isArray(self._list) || !self._list[index]) {
-                return;
-            }
+	// Nextcloud serves SVG as plain text, so its type has to be put back.
+	// Inside an img element its scripts do not run.
+	async function showSvg(view, file) {
+		try {
+			const response = await fetch(davUrl(file))
+			if (!response.ok) {
+				throw new Error(response.status)
+			}
+			const url = URL.createObjectURL(new Blob([await response.arrayBuffer()], { type: 'image/svg+xml' }))
+			const image = element('img', { alt: '', draggable: false })
+			image.onload = () => URL.revokeObjectURL(url)
+			image.onerror = () => {
+				URL.revokeObjectURL(url)
+				showPicture(view, file)
+			}
+			image.src = url
+			view.replaceChildren(image)
+		} catch (e) {
+			showPicture(view, file)
+		}
+	}
 
-            var file = self._list[index];
+	function showVideo(view, file) {
+		const video = element('video', { controls: true, playsInline: true, preload: 'metadata' })
+		video.onerror = () => showPicture(view, file)
+		video.src = davUrl(file)
+		view.replaceChildren(video)
+	}
 
-            var params = {
-                file: file.path + file.name,
-                fileId: file.id,
-                x: this._previewSize,
-                y: this._previewSize,
-                forceIcon: 0
-            };
+	function showAudio(view, file) {
+		showPicture(view, file)
+		const audio = element('audio', { controls: true, preload: 'metadata' })
+		audio.onerror = () => audio.remove()
+		audio.src = davUrl(file)
+		view.append(audio)
+	}
 
-            // Default icon
-            var iconUrl = OC.MimeType.getIconUrl(file.mimetype);
-            var activeEl = document.querySelector(this._containerActive);
-            if (activeEl) {
-                activeEl.setAttribute('style', 'background-image:url("' + iconUrl + '")');
-            }
+	function showPdf(view, file) {
+		view.replaceChildren(element('iframe', {
+			title: 'PDF', src: urls.pdf + '?' + new URLSearchParams({ file: davUrl(file) }),
+		}))
+	}
 
-            // Try to get the preview if it is an image or a text file
-            if (
-                file.mimetype === 'image/jpeg' ||
-                file.mimetype === 'image/png' ||
-                file.mimetype === 'image/gif' ||
-                file.mimetype === 'text/plain'
-            ) {
-                var previewImg = new Image();
-                const previewUrl = OC.generateUrl('/core/preview.png?') + new URLSearchParams(params).toString();
+	async function showText(view, file) {
+		const pre = element('pre', { tabIndex: 0 })
+		view.replaceChildren(pre)
+		if (file.size === 0) {
+			pre.textContent = '(Empty file)'
+			return
+		}
+		try {
+			const response = await fetch(davUrl(file), {
+				headers: { Range: 'bytes=0-' + (TEXT_LIMIT - 1) },
+			})
+			if (!response.ok) {
+				throw new Error(response.status)
+			}
+			const bytes = (await response.arrayBuffer()).slice(0, TEXT_LIMIT)
+			const cut = file.size > TEXT_LIMIT
+			// stream: leave out a character split by the cut
+			pre.textContent = new TextDecoder().decode(bytes, { stream: cut })
+				+ (cut ? '\n\n(First 64 KB shown)' : '')
+		} catch (e) {
+			showPicture(view, file)
+		}
+	}
 
-                previewImg.onload = function () {
-                    self._onPreviewLoad(previewUrl);
-                };
+	function viewFor(file) {
+		if (file.mime.startsWith('video/')) return showVideo
+		if (file.mime.startsWith('audio/')) return showAudio
+		if (file.mime === 'image/svg+xml') return showSvg
+		if (file.mime === 'application/pdf' && urls.pdf) return showPdf
+		if (TEXT_TYPES.test(file.mime)) return showText
+		return showPicture
+	}
 
-                previewImg.src = previewUrl;
-            }
-        },
+	/* Cards */
 
-        nextElement: function () {
-            if (!Array.isArray(this._list) || this._list.length === 0) {
-                return null;
-            }
+	function formatSize(bytes) {
+		const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte']
+		let i = 0
+		while (bytes >= 1000 && i < units.length - 1) {
+			bytes /= 1000
+			i++
+		}
+		return new Intl.NumberFormat(undefined, {
+			style: 'unit', unit: units[i], unitDisplay: i ? 'short' : 'long', maximumFractionDigits: 1,
+		}).format(bytes)
+	}
 
-            if (this._currentIndex >= this._list.length) {
-                return null;
-            }
+	function deal() {
+		const file = files.pop()
+		if (!file) {
+			return null
+		}
+		const card = template.content.firstElementChild.cloneNode(true)
+		const slash = file.path.lastIndexOf('/')
+		const name = card.querySelector('.name')
+		name.textContent = file.path.slice(slash + 1)
+		name.href = urls.open + '?' + new URLSearchParams({ fileid: file.id })
+		card.querySelector('.detail').textContent = [
+			file.path.slice(0, slash + 1),
+			formatSize(file.size),
+			new Date(file.mtime * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }),
+		].join(' · ')
+		viewFor(file)(card.querySelector('.view'), file)
+		stack.prepend(card)
+		return { file, card }
+	}
 
-            var index = this._currentIndex++;
-            this._loadPreview(index);
-            return this._list[index];
-        },
+	// Bring up the next card, and load the one after it underneath
+	function next() {
+		current = upcoming || deal()
+		upcoming = current && deal()
+		if (current) {
+			current.card.inert = false
+		} else {
+			message.textContent = 'That’s all! Reload to go again.'
+		}
+		message.hidden = Boolean(current)
+		sweepButton.disabled = keepButton.disabled = !current
+	}
 
-        keepElement: function () {
-            if (!Array.isArray(this._list) || this._currentIndex >= this._list.length) {
-                return;
-            }
+	function dismiss(direction) {
+		const card = current.card
+		card.inert = true
+		card.querySelectorAll('video, audio').forEach((media) => media.pause())
+		card.classList.add(direction)
+		// Not animationend: it never fires when animations are turned off
+		setTimeout(() => card.remove(), 300)
+		next()
+	}
 
-            this.moveContainer('Right');
-        },
+	function keep() {
+		if (current) {
+			dismiss('kept')
+		}
+	}
 
-        sweepElement: function (path) {
-            if (!Array.isArray(this._list) || this._currentIndex >= this._list.length) {
-                return;
-            }
+	async function sweep() {
+		if (!current) {
+			return
+		}
+		const file = current.file
+		dismiss('swept')
+		try {
+			const response = await fetch(davUrl(file), {
+				method: 'DELETE',
+				headers: { requesttoken: document.head.dataset.requesttoken },
+				keepalive: true, // finish even if the page is closed
+			})
+			// 404: already gone, which is what was asked for
+			if (!response.ok && response.status !== 404) {
+				throw new Error(response.status)
+			}
+			error.textContent = ''
+		} catch (e) {
+			error.textContent = 'Could not sweep ' + file.path + '. It is still in your files.'
+		}
+	}
 
-            this.moveContainer('Left');
-            this._remove(path);
-        },
+	function onKey(event) {
+		const target = event.target
+		if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+			|| (target !== document.body && !app.contains(target))
+			|| target.closest('video, audio')) { // players have keys of their own
+			return
+		}
+		const confirms = event.key === ' ' || event.key === 'Enter'
+		if (confirms && target.closest('button, a, pre')) {
+			return
+		}
+		if (confirms || event.key === 'ArrowRight') {
+			event.preventDefault()
+			keep()
+		} else if (event.key === 'ArrowLeft' || event.key === 'Delete') {
+			event.preventDefault()
+			sweep()
+		}
+	}
 
-        // Delete a file via WebDAV. OC.Files.getClient() was removed in recent
-        // Nextcloud versions, so we issue the DELETE request directly.
-        _remove: function (relPath) {
-            var user = (OC.getCurrentUser && OC.getCurrentUser()) || {};
-            var uid = user.uid || OC.currentUser;
+	function shuffle(list) {
+		for (let i = list.length - 1; i > 0; i--) {
+			const j = Math.floor(Math.random() * (i + 1));
+			[list[i], list[j]] = [list[j], list[i]]
+		}
+		return list
+	}
 
-            if (!uid || !relPath) {
-                console.error('KeepOrSweep: cannot delete, missing user or path', uid, relPath);
-                return;
-            }
+	async function start() {
+		app = document.getElementById('keeporsweep')
+		urls = app.dataset
+		template = document.getElementById('keeporsweep-card')
+		stack = app.querySelector('.stack')
+		message = app.querySelector('.message')
+		error = app.querySelector('.error')
+		sweepButton = app.querySelector('.sweep')
+		keepButton = app.querySelector('.keep')
 
-            // Build <webroot>/remote.php/dav/files/<uid>/<path>, encoding each
-            // path segment while keeping the slashes.
-            var normalized = String(relPath);
-            if (normalized.charAt(0) !== '/') {
-                normalized = '/' + normalized;
-            }
-            var encodedPath = normalized.split('/').map(encodeURIComponent).join('/');
-            var url = OC.getRootPath() + '/remote.php/dav/files/' + encodeURIComponent(uid) + encodedPath;
+		sweepButton.addEventListener('click', sweep)
+		keepButton.addEventListener('click', keep)
+		document.addEventListener('keydown', onKey)
 
-            return fetch(url, {
-                method: 'DELETE',
-                credentials: 'same-origin',
-                headers: {
-                    'requesttoken': OC.requestToken
-                }
-            }).then(function (response) {
-                if (!response.ok) {
-                    console.error('KeepOrSweep: failed to delete', relPath, response.status);
-                }
-                return response;
-            }).catch(function (err) {
-                console.error('KeepOrSweep: delete request failed', err);
-            });
-        },
+		try {
+			const response = await fetch(urls.files, {
+				headers: { requesttoken: document.head.dataset.requesttoken },
+			})
+			if (!response.ok) {
+				throw new Error(response.status)
+			}
+			const result = await response.json()
+			icons = result.icons
+			files = shuffle(result.files)
+		} catch (e) {
+			message.textContent = 'Your files could not be loaded. Reload to try again.'
+			return
+		}
+		next()
+	}
 
-        moveContainer: function (direction) {
-            const container = '.element-container-';
-
-            if (!Array.isArray(this._list) || this._list.length === 0) {
-                return;
-            }
-
-            if (this._currentIndex === 0) {
-                return;
-            }
-
-            if (this._containerCurrent > 4) {
-                this._containerCurrent = 1;
-            }
-            if (this._containerBefore > 4) {
-                this._containerBefore = 1;
-            }
-            if (this._containerAfter > 4) {
-                this._containerAfter = 1;
-            }
-
-            // Move card out in specified direction
-            var currentEl = document.querySelector(container + this._containerCurrent);
-            if (currentEl) {
-                currentEl.classList.remove('fadeIn', 'active');
-                currentEl.classList.add('bounceOut' + direction);
-            }
-
-            // Card on the bottom of the stack gets cleaned up
-            // Empty content is shown when stack is over
-            if (!(this._currentIndex >= (this._list.length - 2))) {
-                var beforeEl = document.querySelector(container + this._containerBefore);
-                if (beforeEl) {
-                    beforeEl.classList.remove('bounceOutRight', 'bounceOutLeft');
-                    beforeEl.classList.add('fadeIn');
-                    beforeEl.setAttribute('style', 'z-index: -' + this._currentIndex);
-                }
-            }
-
-            // Next card set as active
-            var afterEl = document.querySelector(container + this._containerAfter);
-            if (afterEl) {
-                afterEl.classList.add('active');
-            }
-
-            this._containerCurrent++;
-            this._containerBefore++;
-            this._containerAfter++;
-        }
-    };
-
-    var manager = new Manager();
-
-    // The four stacked cards all mirror the currently displayed file;
-    // the stack animation creates the illusion of separate cards.
-    var CARD_SELECTOR = '.element-container-1, .element-container-2, .element-container-3, .element-container-4';
-    var currentFile = null;
-
-    function updateCards(file) {
-        var cards = document.querySelectorAll(CARD_SELECTOR);
-        for (var i = 0; i < cards.length; i++) {
-            var nameEl = cards[i].querySelector('.element-name');
-            var detailEl = cards[i].querySelector('.element-detail');
-            if (nameEl) {
-                nameEl.textContent = file.name || '';
-            }
-            if (detailEl) {
-                detailEl.textContent = file.path || '';
-            }
-        }
-    }
-
-    function next() {
-        var file = manager.nextElement();
-        if (file) {
-            currentFile = file;
-            updateCards(file);
-        }
-    }
-
-    function keep() {
-        manager.keepElement();
-        next();
-    }
-
-    function sweep() {
-        if (!currentFile) {
-            return;
-        }
-        var path = currentFile.path + currentFile.name;
-        manager.sweepElement(path);
-        next();
-    }
-
-    // Keyboard shortcuts thanks to https://vuejsdevelopers.com/2017/05/01/vue-js-cant-help-head-body/
-    function keyListener(evt) {
-        // Keep: Space, →, Enter
-        if (evt.keyCode === 32 || evt.keyCode === 39 || evt.keyCode === 13) {
-            keep();
-        }
-        // Sweep: Delete, ←
-        if (evt.keyCode === 46 || evt.keyCode === 37) {
-            sweep();
-        }
-    }
-
-    // Replay the animate.css hover effect while the pointer is over a button
-    function bindHover(button, animationClass) {
-        if (!button) {
-            return;
-        }
-        button.addEventListener('mouseover', function () {
-            button.classList.add('animated', animationClass);
-        });
-        button.addEventListener('mouseout', function () {
-            button.classList.remove('animated', animationClass);
-        });
-    }
-
-    function init() {
-        var sweepBtn = document.querySelector('.action-sweep');
-        var keepBtn = document.querySelector('.action-keep');
-
-        if (sweepBtn) {
-            sweepBtn.addEventListener('click', sweep);
-        }
-        if (keepBtn) {
-            keepBtn.addEventListener('click', keep);
-        }
-
-        bindHover(sweepBtn, 'tada');
-        bindHover(keepBtn, 'pulse');
-
-        document.addEventListener('keyup', keyListener);
-
-        manager.load().then(next);
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
-
-})(window, OC, KeepOrSweep);
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', start)
+	} else {
+		start()
+	}
+})()

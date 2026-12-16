@@ -1,33 +1,47 @@
 <?php
+
+declare(strict_types=1);
+
 namespace OCA\KeepOrSweep\Controller;
 
-use OCP\IRequest;
-use OCP\AppFramework\Http\TemplateResponse;
-use OCP\AppFramework\Http\DataResponse;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\ContentSecurityPolicy;
+use OCP\AppFramework\Http\TemplateResponse;
+use OCP\IRequest;
+use OCP\IURLGenerator;
 
 class PageController extends Controller {
-	private $userId;
-
-	public function __construct($AppName, IRequest $request, $UserId){
-		parent::__construct($AppName, $request);
-		$this->userId = $UserId;
+	public function __construct(
+		string $appName,
+		IRequest $request,
+		private IURLGenerator $urlGenerator,
+		private IAppManager $appManager,
+		private ?string $userId,
+	) {
+		parent::__construct($appName, $request);
 	}
 
-	/**
-	 * CAUTION: the @Stuff turns off security checks; for this page no admin is
-	 *          required and no CSRF check. If you don't know what CSRF is, read
-	 *          it up in the docs or you might create a security hole. This is
-	 *          basically the only required method to add this exemption, don't
-	 *          add it to any other method if you don't exactly know what it does
-	 *
-	 * @NoAdminRequired
-	 * @NoCSRFRequired
-	 */
-	public function index() {
-		$response = new TemplateResponse('keeporsweep', 'index');  // templates/index.php
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function index(): TemplateResponse {
+		$response = new TemplateResponse($this->appName, 'index', [
+			'files' => $this->urlGenerator->linkToRoute('keeporsweep.api.files'),
+			'dav' => $this->urlGenerator->getWebroot() . '/remote.php/dav/files/' . rawurlencode((string)$this->userId),
+			'preview' => $this->urlGenerator->linkToRoute('core.Preview.getPreviewByFileId'),
+			'open' => $this->urlGenerator->linkToRoute('files.view.index'),
+			'pdf' => $this->appManager->isEnabledForUser('files_pdfviewer')
+				? $this->urlGenerator->linkToRoute('files_pdfviewer.display.showPdfViewer')
+				: '',
+		]);
+
+		// The PDF viewer runs in a frame
+		$policy = new ContentSecurityPolicy();
+		$policy->addAllowedFrameDomain("'self'");
+		$response->setContentSecurityPolicy($policy);
 
 		return $response;
 	}
-
 }
