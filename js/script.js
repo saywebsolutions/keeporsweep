@@ -105,9 +105,10 @@
 		view.append(audio)
 	}
 
+	// The viewer encodes the address by itself, so it has to get a plain one
 	function showPdf(view, file) {
 		view.replaceChildren(element('iframe', {
-			title: 'PDF', src: urls.pdf + '?' + new URLSearchParams({ file: davUrl(file) }),
+			title: 'PDF', src: urls.pdf + '?' + new URLSearchParams({ file: decodeURIComponent(davUrl(file)) }),
 		}))
 	}
 
