@@ -32,6 +32,7 @@ class PageController extends Controller {
 
 		$response = new TemplateResponse($this->appName, 'index', [
 			'files' => $this->urlGenerator->linkToRoute('keeporsweep.api.files'),
+			'excluded' => $this->urlGenerator->linkToRoute('keeporsweep.api.exclude'),
 			'dav' => $dav . '/files/' . $user,
 			'trash' => $this->appManager->isEnabledForUser('files_trashbin')
 				? $dav . '/trashbin/' . $user

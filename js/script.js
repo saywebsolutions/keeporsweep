@@ -13,8 +13,11 @@
 
 	let app, stack, message, error, sweepButton, keepButton, undoButton, template, urls
 	let icons = {}
-	// An item is a file, or a folder the user went to: { folder: true, children, … }
+	// An item is a file, or a folder the user went to: { folder: true, children, … }.
+	// Paths start with a slash; the root folder is ''
 	let files = [] // the pile, next one last
+	let aside = [] // files in excluded folders
+	let excluded = [] // paths of folders to leave alone
 	let known = new Set() // every file that has not been swept
 	let current = null // { file, card }
 	let upcoming = null
@@ -132,19 +135,82 @@
 
 	function showFolder(view, folder) {
 		const list = element('ul', { tabIndex: 0 })
-		for (const child of folder.children) {
-			const row = element('li')
-			const path = folder.path + '/' + child.name
-			row.append(
-				child.folder ? folderLink(path, child.name + '/') : element('span', { textContent: child.name }),
-				element('span', { textContent: formatSize(child.size) }),
-			)
-			list.append(row)
+		const heading = (text) => list.append(element('li', { className: 'heading', textContent: text }))
+		const row = (name, ...rest) => {
+			const item = element('li')
+			item.append(name, ...rest)
+			list.append(item)
 		}
-		if (!folder.children.length) {
-			list.append(element('li', { textContent: '(Empty folder)' }))
+		const size = (child) => element('span', { className: 'of', textContent: formatSize(child.size) })
+		const pathOf = (child) => folder.path + '/' + child.name
+
+		if (folder.path === '') {
+			heading('Excluded')
+			excluded.forEach((path) => row(folderLink(path, path), excludeButton(path)))
+			if (!excluded.length) {
+				row('None yet')
+			}
+			heading('Your folders')
+			folder.children.filter((child) => child.folder && !isExcluded(pathOf(child)))
+				.forEach((child) => row(folderLink(pathOf(child), child.name), size(child), excludeButton(pathOf(child))))
+		} else {
+			folder.children.forEach((child) => row(
+				child.folder ? folderLink(pathOf(child), child.name + '/') : element('span', { textContent: child.name }),
+				size(child),
+			))
+			if (!folder.children.length) {
+				row('(Empty folder)')
+			}
 		}
 		view.replaceChildren(list)
+	}
+
+	/* Excluded folders */
+
+	function isExcluded(path) {
+		return excluded.some((one) => (path + '/').startsWith(one + '/'))
+	}
+
+	// Sort the pile again after a change: excluded files out, others back in at the bottom
+	function setAside() {
+		const all = [...new Set([...aside, ...files])]
+		const out = (item) => !item.folder && isExcluded(item.path)
+		aside = all.filter(out)
+		files = all.filter((item) => !out(item))
+	}
+
+	function excludeButton(path) {
+		const on = excluded.includes(path)
+		const button = element('button', { type: 'button', textContent: on ? 'Include' : 'Exclude' })
+		button.setAttribute('aria-label', button.textContent + ' ' + path)
+		button.addEventListener('click', async () => {
+			button.disabled = true
+			const folders = on
+				? excluded.filter((one) => one !== path)
+				: [...excluded.filter((one) => !one.startsWith(path + '/')), path].sort()
+			try {
+				const response = await fetch(urls.excluded, {
+					method: 'PUT',
+					headers: {
+						requesttoken: document.head.dataset.requesttoken,
+						'Content-Type': 'application/json',
+					},
+					body: JSON.stringify({ folders }),
+				})
+				if (!response.ok) {
+					throw new Error(response.status)
+				}
+				excluded = folders
+				error.textContent = ''
+				gather()
+				setAside()
+				next()
+			} catch (e) {
+				error.textContent = 'Could not save the excluded folders.'
+				button.disabled = false
+			}
+		})
+		return button
 	}
 
 	function viewFor(file) {
@@ -188,6 +254,10 @@
 
 	// The whole path, with a link on each folder along the way
 	function showPath(line, file) {
+		if (file.path === '') {
+			line.append(element('b', { className: 'name', textContent: 'Excluded Folders' }))
+			return
+		}
 		const names = file.path.split('/').slice(1)
 		const name = names.pop()
 		let path = ''
@@ -216,10 +286,15 @@
 		}
 		const card = template.content.firstElementChild.cloneNode(true)
 		showPath(card.querySelector('.path'), file)
-		card.querySelector('.size').textContent = formatSize(file.size)
+		card.querySelector('.size').textContent = file.path ? formatSize(file.size) : ''
 		if (file.folder) {
 			const count = filesIn(file).length
-			card.querySelector('.detail').textContent = 'Folder with ' + count + (count === 1 ? ' file' : ' files') + ' in all'
+			const detail = card.querySelector('.detail')
+			detail.textContent = lock(file)
+				|| 'Folder with ' + count + (count === 1 ? ' file' : ' files') + ' in all'
+			if (file.path && (excluded.includes(file.path) || !isExcluded(file.path))) {
+				detail.append(excludeButton(file.path))
+			}
 		} else {
 			card.querySelector('.detail').textContent = new Date(file.mtime * 1000)
 				.toLocaleDateString(undefined, { dateStyle: 'medium' })
@@ -246,8 +321,11 @@
 			message.textContent = 'That’s all! Reload to go again.'
 		}
 		message.hidden = Boolean(current)
-		enable(sweepButton, current && !current.file.locked)
-		sweepButton.textContent = current && current.file.folder ? 'Sweep Folder' : 'Sweep'
+		enable(sweepButton, current && !lock(current.file))
+		const atFolder = Boolean(current && current.file.folder)
+		sweepButton.textContent = atFolder ? 'Sweep Folder' : 'Sweep'
+		sweepButton.hidden = atFolder && current.file.path === ''
+		keepButton.textContent = atFolder ? 'Back' : 'Keep'
 		enable(keepButton, current)
 		const last = decisions[decisions.length - 1]
 		enable(undoButton, last)
@@ -293,7 +371,21 @@
 		})
 	}
 
-	// Lay a folder on top. Keeping it leads back to the file underneath.
+	// Why an item cannot be swept, if so
+	function lock(item) {
+		if (item.path === '') {
+			return 'Files in excluded folders never come up, and cannot be swept'
+		}
+		if (isExcluded(item.path)) {
+			return 'Excluded'
+		}
+		if (excluded.some((one) => one.startsWith(item.path + '/'))) {
+			return 'Has an excluded folder in it, so it cannot be swept whole'
+		}
+		return !item.folder || item.permissions.includes('D') ? '' : 'You are not allowed to delete this folder'
+	}
+
+	// Lay a folder on top. Back leads to the file underneath.
 	async function goTo(path) {
 		const from = current
 		try {
@@ -309,12 +401,12 @@
 			}
 			files.push({
 				folder: true, path, id: folder.id, size: folder.size, children,
-				locked: !folder.permissions.includes('D'),
+				permissions: folder.permissions,
 			})
 			error.textContent = ''
 			next()
 		} catch (e) {
-			error.textContent = 'Could not open ' + path + '.'
+			error.textContent = 'Could not open ' + (path || 'your folders') + '.'
 		}
 	}
 
@@ -330,13 +422,15 @@
 
 	function keep() {
 		if (current) {
-			decisions.push({ file: current.file, choice: 'kept' })
+			if (!current.file.folder) {
+				decisions.push({ file: current.file, choice: 'kept' })
+			}
 			dismiss('kept')
 		}
 	}
 
 	function sweep() {
-		if (!current || current.file.locked) {
+		if (!current || lock(current.file)) {
 			return
 		}
 		const file = current.file
@@ -425,6 +519,7 @@
 			error.textContent = ''
 			gather()
 			files = pile || files
+			setAside()
 			files.push(file)
 			next()
 			current.card.classList.add('back-' + choice)
@@ -479,10 +574,12 @@
 		sweepButton = app.querySelector('.sweep')
 		keepButton = app.querySelector('.keep')
 		undoButton = app.querySelector('.undo')
+		const excludedButton = app.querySelector('.excluded')
 
 		sweepButton.addEventListener('click', sweep)
 		keepButton.addEventListener('click', keep)
 		undoButton.addEventListener('click', undo)
+		excludedButton.addEventListener('click', () => goTo(''))
 		document.addEventListener('keydown', onKey)
 
 		try {
@@ -494,8 +591,11 @@
 			}
 			const result = await response.json()
 			icons = result.icons
+			excluded = result.excluded
+			excludedButton.disabled = false
 			files = shuffle(result.files)
 			known = new Set(files)
+			setAside()
 		} catch (e) {
 			message.textContent = 'Your files could not be loaded. Reload to try again.'
 			return

@@ -10,6 +10,7 @@ use OCP\AppFramework\Http\DataResponse;
 use OCP\Files\Folder;
 use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
+use OCP\IConfig;
 use OCP\IRequest;
 use Psr\Log\LoggerInterface;
 
@@ -19,6 +20,7 @@ class ApiController extends Controller {
 		IRequest $request,
 		private IRootFolder $rootFolder,
 		private IMimeTypeDetector $mimeTypes,
+		private IConfig $config,
 		private LoggerInterface $logger,
 		private ?string $userId,
 	) {
@@ -46,7 +48,23 @@ class ApiController extends Controller {
 			$icons[$mime] ??= $this->mimeTypes->mimeTypeIcon($mime);
 		}
 
-		return new DataResponse(['files' => $files, 'icons' => (object)$icons]);
+		return new DataResponse([
+			'files' => $files,
+			'icons' => (object)$icons,
+			'excluded' => json_decode($this->config->getUserValue($this->userId, $this->appName, 'excluded', '[]')),
+		]);
+	}
+
+	/**
+	 * Remember which folders to leave alone.
+	 *
+	 * @param string[] $folders paths from the user's root
+	 */
+	#[NoAdminRequired]
+	public function exclude(array $folders = []): DataResponse {
+		$folders = array_values(array_filter($folders, is_string(...)));
+		$this->config->setUserValue($this->userId, $this->appName, 'excluded', json_encode($folders, JSON_THROW_ON_ERROR));
+		return new DataResponse($folders);
 	}
 
 	private function walk(Folder $folder): \Generator {

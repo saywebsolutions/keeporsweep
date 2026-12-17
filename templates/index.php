@@ -4,6 +4,7 @@
 ?>
 <div id="keeporsweep"
 	data-files="<?php p($_['files']); ?>"
+	data-excluded="<?php p($_['excluded']); ?>"
 	data-dav="<?php p($_['dav']); ?>"
 	data-trash="<?php p($_['trash']); ?>"
 	data-preview="<?php p($_['preview']); ?>"
@@ -18,6 +19,7 @@
 		<button type="button" class="keep" title="Right arrow, Space or Enter" disabled>Keep</button>
 		<button type="button" class="undo" title="Ctrl+Z" disabled>Undo</button>
 	</div>
+	<button type="button" class="excluded" disabled>Excluded Folders</button>
 </div>
 <template id="keeporsweep-card">
 	<article class="card" inert>
