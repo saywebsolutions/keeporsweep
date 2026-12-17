@@ -5,6 +5,8 @@
 <div id="keeporsweep"
 	data-files="<?php p($_['files']); ?>"
 	data-excluded="<?php p($_['excluded']); ?>"
+	data-plants="<?php p($_['plants']); ?>"
+	data-plant-key="<?php p($_['plantKey']); ?>"
 	data-dav="<?php p($_['dav']); ?>"
 	data-trash="<?php p($_['trash']); ?>"
 	data-preview="<?php p($_['preview']); ?>"
@@ -30,6 +32,7 @@
 			</div>
 			<div class="size"></div>
 		</header>
+		<div class="result" role="status"></div>
 		<div class="view"></div>
 	</article>
 </template>

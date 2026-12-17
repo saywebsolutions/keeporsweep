@@ -186,6 +186,29 @@
 #keeporsweep .card button:hover:enabled { background: var(--color-background-darker); }
 #keeporsweep .detail button { margin-left: 12px; }
 
+#keeporsweep .card button.workflow {
+	padding: 0;
+	color: var(--color-primary-element);
+	background: none;
+}
+
+#keeporsweep .card button.workflow:hover:enabled {
+	background: none;
+	text-decoration: underline;
+}
+
+#keeporsweep .result {
+	padding: 8px 16px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+#keeporsweep .result:empty { display: none; }
+#keeporsweep .result li,
+#keeporsweep .result form { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+#keeporsweep .result li a { font-weight: bold; }
+#keeporsweep .result li .of { margin-left: auto; }
+#keeporsweep .result input { flex: 1; min-width: 0; max-width: 360px; margin: 0; }
+
 #keeporsweep .card header {
 	display: flex;
 	align-items: center;

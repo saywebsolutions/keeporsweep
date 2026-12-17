@@ -154,8 +154,12 @@
 			folder.children.filter((child) => child.folder && !isExcluded(pathOf(child)))
 				.forEach((child) => row(folderLink(pathOf(child), child.name), size(child), excludeButton(pathOf(child))))
 		} else {
+			const inside = new Set(filesIn(folder).map((file) => file.path))
+			const fileName = (child) => inside.has(pathOf(child)) && !isExcluded(pathOf(child))
+				? element('a', { textContent: child.name, title: 'Go to this file', href: addressOf(pathOf(child)) })
+				: element('span', { textContent: child.name })
 			folder.children.forEach((child) => row(
-				child.folder ? folderLink(pathOf(child), child.name + '/') : element('span', { textContent: child.name }),
+				child.folder ? folderLink(pathOf(child), child.name + '/') : fileName(child),
 				size(child),
 			))
 			if (!folder.children.length) {
@@ -211,6 +215,97 @@
 			}
 		})
 		return button
+	}
+
+	/* Workflows: things to do with a file besides keeping or sweeping it.
+	   Each one offers a link on the files it fits, and shows its result on the card. */
+
+	const workflows = [
+		{ name: 'Identify Plant', fits: (file) => /^image\/(jpeg|png)$/.test(file.mime), run: identifyPlant },
+	]
+
+	function workflowLink(workflow, file, result) {
+		const link = element('button', { type: 'button', className: 'workflow', textContent: workflow.name })
+		link.addEventListener('click', async () => {
+			link.disabled = true
+			result.textContent = 'Working…'
+			try {
+				await workflow.run(file, result)
+			} catch (e) {
+				result.textContent = e.message
+			}
+			link.disabled = false
+		})
+		return link
+	}
+
+	function send(method, url, body) {
+		return fetch(url, {
+			method,
+			headers: {
+				requesttoken: document.head.dataset.requesttoken,
+				'Content-Type': 'application/json',
+			},
+			body: JSON.stringify(body),
+		})
+	}
+
+	async function identifyPlant(file, result) {
+		const response = await send('POST', urls.plants.replace(/0$/, file.id))
+		if (response.status === 412) {
+			askPlantKey(file, result)
+			return
+		}
+		if (!response.ok) {
+			throw new Error(response.status === 429
+				? 'No Pl@ntNet identifications left for today.'
+				: 'Pl@ntNet could not identify this picture. Try again later.')
+		}
+		const species = await response.json()
+		if (!species.length) {
+			result.textContent = 'Pl@ntNet sees no plant in this picture.'
+			return
+		}
+		const percent = new Intl.NumberFormat(undefined, { style: 'percent' })
+		const list = element('ul')
+		for (const { name, common, score, gbif } of species) {
+			const item = element('li')
+			const label = element(gbif ? 'a' : 'span', { textContent: common || name })
+			if (gbif) {
+				Object.assign(label, {
+					href: 'https://www.gbif.org/species/' + gbif, target: '_blank', rel: 'noopener', title: 'Open in GBIF',
+				})
+			}
+			item.append(label, element('i', { textContent: common && name }),
+				element('span', { className: 'of', textContent: percent.format(score) }))
+			list.append(item)
+		}
+		result.replaceChildren(list)
+	}
+
+	function askPlantKey(file, result) {
+		const form = element('form')
+		const input = element('input', { type: 'password', required: true, autocomplete: 'off', placeholder: 'Pl@ntNet API key' })
+		input.setAttribute('aria-label', input.placeholder)
+		form.append(input, element('button', { textContent: 'Save' }), element('a', {
+			textContent: 'Get a key', href: 'https://my.plantnet.org', target: '_blank', rel: 'noopener',
+		}))
+		form.addEventListener('submit', async (event) => {
+			event.preventDefault()
+			const key = input.value
+			result.textContent = 'Working…'
+			try {
+				const response = await send('PUT', urls.plantKey, { key })
+				if (!response.ok) {
+					throw new Error('Could not save the key.')
+				}
+				await identifyPlant(file, result)
+			} catch (e) {
+				result.textContent = e.message
+			}
+		})
+		result.replaceChildren(form)
+		input.focus()
 	}
 
 	function viewFor(file) {
@@ -298,6 +393,8 @@
 		} else {
 			card.querySelector('.detail').textContent = new Date(file.mtime * 1000)
 				.toLocaleDateString(undefined, { dateStyle: 'medium' })
+			card.querySelector('.detail').append(...workflows.filter((workflow) => workflow.fits(file))
+				.map((workflow) => workflowLink(workflow, file, card.querySelector('.result'))))
 		}
 		viewFor(file)(card.querySelector('.view'), file)
 		stack.prepend(card)
@@ -321,6 +418,9 @@
 			message.textContent = 'That’s all! Reload to go again.'
 		}
 		message.hidden = Boolean(current)
+		history.replaceState(history.state, '', current && !current.file.folder
+			? addressOf(current.file.path)
+			: location.pathname + location.search)
 		enable(sweepButton, current && !lock(current.file))
 		const atFolder = Boolean(current && current.file.folder)
 		sweepButton.textContent = atFolder ? 'Sweep Folder' : 'Sweep'
@@ -330,6 +430,40 @@
 		const last = decisions[decisions.length - 1]
 		enable(undoButton, last)
 		undoButton.textContent = !last ? 'Undo' : last.choice === 'swept' ? 'Undo Sweep' : 'Undo Keep'
+	}
+
+	/* The address ends in the path of the open file, so reloading comes back to it */
+
+	function addressOf(path) {
+		return '#' + path.split('/').map(encodeURIComponent).join('/')
+	}
+
+	// Lay the file in the address on top, even if it was kept before
+	function followAddress() {
+		let path = location.hash.slice(1)
+		try {
+			path = decodeURIComponent(path)
+		} catch (e) {
+			// typed by hand, with a bare percent sign
+		}
+		if (!path) {
+			return
+		}
+		const file = [...known].find((one) => one.path === path && !isExcluded(path))
+		error.textContent = file ? '' : 'Could not find ' + path + ' among the files you can sweep.'
+		if (file) {
+			const atFolder = current && current.file.folder
+			gather()
+			if (atFolder) {
+				files.pop()
+			}
+			layOnTop(file)
+		}
+	}
+
+	function layOnTop(file) {
+		files = files.filter((other) => other !== file)
+		files.push(file)
 	}
 
 	// Put the cards on the table back on the pile
@@ -520,7 +654,7 @@
 			gather()
 			files = pile || files
 			setAside()
-			files.push(file)
+			layOnTop(file)
 			next()
 			current.card.classList.add('back-' + choice)
 		} catch (e) {
@@ -532,6 +666,9 @@
 
 	function onKey(event) {
 		const target = event.target
+		if (target.closest('input')) {
+			return
+		}
 		if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key === 'z'
 			&& (target === document.body || app.contains(target))) {
 			event.preventDefault()
@@ -596,6 +733,13 @@
 			files = shuffle(result.files)
 			known = new Set(files)
 			setAside()
+			followAddress()
+			window.addEventListener('hashchange', () => {
+				followAddress()
+				if (!current) {
+					next()
+				}
+			})
 		} catch (e) {
 			message.textContent = 'Your files could not be loaded. Reload to try again.'
 			return
