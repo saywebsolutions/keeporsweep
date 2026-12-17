@@ -23,7 +23,7 @@
 	let known = new Set() // every file that has not been swept
 	let current = null // { file, card }
 	let upcoming = null
-	let decisions = [] // { file, choice, deleted, pile }, latest last
+	let decisions = [] // { file, choice, deleted, pile, time, count }, latest last
 	let sweeps = Promise.resolve() // settles when every sweep so far is done
 	let undoing = false
 
@@ -581,6 +581,7 @@
 			&& !confirm('Delete ' + file.path + ' and everything in it? This cannot be undone.')) {
 			return
 		}
+		const count = file.folder ? filesIn(file).length : 0
 		const deleted = remove(file)
 		sweeps = Promise.all([sweeps, deleted])
 		let pile
@@ -595,7 +596,7 @@
 			files = files.filter((other) => !other.path.startsWith(file.path + '/'))
 		}
 		if (urls.trash) {
-			decisions.push({ file, choice: 'swept', deleted, pile })
+			decisions.push({ file, choice: 'swept', deleted, pile, time: new Date(), count })
 		} else {
 			decisions = [] // gone for good, and undo goes back in order
 		}
@@ -647,11 +648,58 @@
 		file.gone.forEach((one) => known.add(one))
 	}
 
+	// Say what was swept. Resolves to whether to put it back.
+	function askToPutBack({ file, time, count }) {
+		const dialog = element('dialog')
+		const title = element('h2', { id: 'keeporsweep-put-back', textContent: 'Put back this ' + (file.folder ? 'folder?' : 'file?') })
+		dialog.setAttribute('aria-labelledby', title.id)
+		const facts = element('dl')
+		const fact = (name, value) => facts.append(
+			element('dt', { textContent: name }), element('dd', { textContent: value }))
+		const names = file.path.split('/')
+		fact('Name', names.pop())
+		fact('Folder', names.join('/') || '/')
+		fact('Size', formatSize(file.size))
+		if (file.folder) {
+			fact('Files in it', count.toLocaleString())
+		} else {
+			fact('Modified', new Date(file.mtime * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }))
+		}
+		fact('Swept', time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))
+
+		const cancel = element('button', { type: 'button', textContent: 'Cancel' })
+		const putBack = element('button', { type: 'button', className: 'put-back', textContent: 'Put Back', autofocus: true })
+		const buttons = element('div', { className: 'buttons' })
+		buttons.append(cancel, putBack)
+		dialog.append(title, facts, buttons)
+		cancel.addEventListener('click', () => dialog.close())
+		putBack.addEventListener('click', () => dialog.close('yes'))
+		dialog.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape') { // the browser's own handling does not get through in Nextcloud
+				event.preventDefault()
+				dialog.close()
+			}
+		})
+		app.append(dialog)
+		dialog.showModal()
+		return new Promise((resolve) => {
+			dialog.addEventListener('close', () => {
+				dialog.remove()
+				resolve(dialog.returnValue === 'yes')
+			})
+		})
+	}
+
 	async function undo() {
 		if (undoing || !decisions.length) {
 			return
 		}
 		undoing = true
+		const last = decisions[decisions.length - 1]
+		if (last.choice === 'swept' && !await askToPutBack(last)) {
+			undoing = false
+			return
+		}
 		const decision = decisions.pop()
 		const { file, choice, deleted, pile } = decision
 		try {
@@ -675,7 +723,7 @@
 
 	function onKey(event) {
 		const target = event.target
-		if (target.closest('input')) {
+		if (target.closest('input') || app.querySelector('dialog')) {
 			return
 		}
 		if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key === 'z'
