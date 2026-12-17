@@ -11,6 +11,7 @@
 	data-trash="<?php p($_['trash']); ?>"
 	data-preview="<?php p($_['preview']); ?>"
 	data-open="<?php p($_['open']); ?>"
+	data-iphone="<?php p($_['iphone']); ?>"
 	data-pdf="<?php p($_['pdf']); ?>">
 	<div class="stack">
 		<p class="message" role="status">Loading your files…</p>

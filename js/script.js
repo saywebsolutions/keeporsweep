@@ -370,13 +370,16 @@
 			path += '/' + folder
 			line.append('/', folderLink(path, folder))
 		}
+		const inApp = !file.folder && /iPhone/.test(navigator.userAgent)
 		line.append('/', element('a', {
 			className: 'name',
 			textContent: name,
-			title: 'Open in Files',
-			target: '_blank',
+			title: inApp ? 'Open in the Nextcloud app' : 'Open in Files',
+			target: inApp ? '' : '_blank', // a new tab would stay behind empty
 			rel: 'noopener',
-			href: urls.open + '?' + new URLSearchParams(file.folder ? { dir: file.path } : { fileid: file.id }),
+			href: inApp
+				? urls.iphone + file.id
+				: urls.open + '?' + new URLSearchParams(file.folder ? { dir: file.path } : { fileid: file.id }),
 		}))
 	}
 

@@ -41,6 +41,9 @@ class PageController extends Controller {
 				: '',
 			'preview' => $this->urlGenerator->linkToRoute('core.Preview.getPreviewByFileId'),
 			'open' => $this->urlGenerator->linkToRoute('files.view.index'),
+			// Opens a file in the iPhone app, once its id is added
+			'iphone' => 'nextcloud://open-file?user=' . $user
+				. '&link=' . rawurlencode($this->urlGenerator->getAbsoluteURL('/index.php/f/')),
 			'pdf' => $this->appManager->isEnabledForUser('files_pdfviewer')
 				? $this->urlGenerator->linkToRoute('files_pdfviewer.display.showPdfViewer')
 				: '',
