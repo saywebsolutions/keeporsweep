@@ -204,10 +204,10 @@
 
 #keeporsweep .result:empty { display: none; }
 #keeporsweep .result li,
-#keeporsweep .result form { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+#keeporsweep .view form { display: flex; flex: 1; align-items: center; gap: 12px; min-height: 32px; }
 #keeporsweep .result li a { font-weight: bold; }
 #keeporsweep .result li .of { margin-left: auto; }
-#keeporsweep .result input { flex: 1; min-width: 0; max-width: 360px; margin: 0; }
+#keeporsweep .view input { flex: 1; min-width: 0; max-width: 360px; margin: 0; }
 
 #keeporsweep .card header {
 	display: flex;
@@ -260,12 +260,12 @@
 }
 
 #keeporsweep .undo,
-#keeporsweep .excluded {
+#keeporsweep .settings {
 	color: var(--color-main-text);
 	background: var(--color-main-background);
 }
 
-#keeporsweep .excluded {
+#keeporsweep .settings {
 	position: absolute;
 	right: 24px;
 	bottom: 24px;
@@ -276,7 +276,7 @@
 
 /* No room beside the actions: go below them */
 @media (max-width: 1000px) {
-	#keeporsweep .excluded { position: static; }
+	#keeporsweep .settings { position: static; }
 }
 
 @media (max-width: 500px) {

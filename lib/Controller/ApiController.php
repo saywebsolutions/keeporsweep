@@ -7,6 +7,7 @@ namespace OCA\KeepOrSweep\Controller;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\Config\IUserConfig;
 use OCP\Files\Folder;
 use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
@@ -21,6 +22,7 @@ class ApiController extends Controller {
 		private IRootFolder $rootFolder,
 		private IMimeTypeDetector $mimeTypes,
 		private IConfig $config,
+		private IUserConfig $userConfig,
 		private LoggerInterface $logger,
 		private ?string $userId,
 	) {
@@ -52,6 +54,7 @@ class ApiController extends Controller {
 			'files' => $files,
 			'icons' => (object)$icons,
 			'excluded' => json_decode($this->config->getUserValue($this->userId, $this->appName, 'excluded', '[]')),
+			'hasPlantKey' => $this->userConfig->getValueString($this->userId, $this->appName, 'plantnet_key') !== '',
 		]);
 	}
 

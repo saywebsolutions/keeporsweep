@@ -12,9 +12,9 @@ A fork of [keeporsweep/keeporsweep](https://github.com/keeporsweep/keeporsweep) 
 | Text, Markdown, CSV, code, HTML source | The first 64 KB, as plain text |
 | Anything else | Nextcloud's preview if it has one, otherwise an icon |
 
-The file name opens the file in Files. A folder in its path brings up that folder, with what is in it and its total size: sweep it whole, exclude it, go to a file in it, or go back. The address always ends in the path of the open file, so you can reload, bookmark it, or type another path after the `#`. Under **Excluded Folders** you choose folders to leave alone: their files never come up and cannot be swept, not even as part of a folder above them. Only files you are allowed to delete are shown. Swept files go to Nextcloud's deleted files, if that app is on, and Undo brings them back from there.
+The file name opens the file in Files. A folder in its path brings up that folder, with what is in it and its total size: sweep it whole, exclude it, go to a file in it, or go back. The address always ends in the path of the open file, so you can reload, bookmark it, or type another path after the `#`. Under **Settings** you choose folders to leave alone: their files never come up and cannot be swept, not even as part of a folder above them. Only files you are allowed to delete are shown. Swept files go to Nextcloud's deleted files, if that app is on, and Undo brings them back from there.
 
-**Identify Plant**, on JPEG and PNG pictures, sends the original file to [Pl@ntNet](https://plantnet.org) and shows the three most likely species. It asks for your own [API key](https://my.plantnet.org) the first time. Workflows like this one are listed in `workflows` in `js/script.js`: a name, the files it fits, and what to run.
+**Identify Plant**, on JPEG and PNG pictures, sends the original file to [Pl@ntNet](https://plantnet.org) and shows the three most likely species. It needs your own [API key](https://my.plantnet.org), saved under **Settings**. Workflows like this one are listed in `workflows` in `js/script.js`: a name, the files it fits, and what to run.
 
 **Keys:** → Space Enter to keep, ← Delete to sweep, Ctrl+Z to undo. While a player has focus, keys control the player.
 

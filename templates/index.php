@@ -21,7 +21,7 @@
 		<button type="button" class="keep" title="Right arrow, Space or Enter" disabled>Keep</button>
 		<button type="button" class="undo" title="Ctrl+Z" disabled>Undo</button>
 	</div>
-	<button type="button" class="excluded" disabled>Excluded Folders</button>
+	<button type="button" class="settings" disabled>Settings</button>
 </div>
 <template id="keeporsweep-card">
 	<article class="card" inert>

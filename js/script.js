@@ -14,10 +14,12 @@
 	let app, stack, message, error, sweepButton, keepButton, undoButton, template, urls
 	let icons = {}
 	// An item is a file, or a folder the user went to: { folder: true, children, … }.
-	// Paths start with a slash; the root folder is ''
+	// Paths start with a slash; the root folder is '',
+	// and its card is the settings
 	let files = [] // the pile, next one last
 	let aside = [] // files in excluded folders
 	let excluded = [] // paths of folders to leave alone
+	let hasPlantKey = false
 	let known = new Set() // every file that has not been swept
 	let current = null // { file, card }
 	let upcoming = null
@@ -145,7 +147,9 @@
 		const pathOf = (child) => folder.path + '/' + child.name
 
 		if (folder.path === '') {
-			heading('Excluded')
+			heading('Pl@ntNet API key, to identify plants')
+			row(plantKeyForm())
+			heading('Excluded folders: their files never come up, and cannot be swept')
 			excluded.forEach((path) => row(folderLink(path, path), excludeButton(path)))
 			if (!excluded.length) {
 				row('None yet')
@@ -253,7 +257,11 @@
 	async function identifyPlant(file, result) {
 		const response = await send('POST', urls.plants.replace(/0$/, file.id))
 		if (response.status === 412) {
-			askPlantKey(file, result)
+			const link = element('button', { type: 'button', className: 'workflow', textContent: 'Settings' })
+			link.addEventListener('click', () => goTo(''))
+			result.replaceChildren(hasPlantKey
+				? 'Pl@ntNet did not accept your API key. Replace it in '
+				: 'This needs a Pl@ntNet API key. Add it in ', link)
 			return
 		}
 		if (!response.ok) {
@@ -283,29 +291,30 @@
 		result.replaceChildren(list)
 	}
 
-	function askPlantKey(file, result) {
+	function plantKeyForm() {
 		const form = element('form')
-		const input = element('input', { type: 'password', required: true, autocomplete: 'off', placeholder: 'Pl@ntNet API key' })
-		input.setAttribute('aria-label', input.placeholder)
-		form.append(input, element('button', { textContent: 'Save' }), element('a', {
+		const input = element('input', {
+			type: 'password', required: true, autocomplete: 'off', placeholder: hasPlantKey ? 'Saved' : 'None yet',
+		})
+		input.setAttribute('aria-label', 'Pl@ntNet API key')
+		form.append(input, element('button', { textContent: hasPlantKey ? 'Replace' : 'Save' }), element('a', {
 			textContent: 'Get a key', href: 'https://my.plantnet.org', target: '_blank', rel: 'noopener',
 		}))
 		form.addEventListener('submit', async (event) => {
 			event.preventDefault()
-			const key = input.value
-			result.textContent = 'Working…'
 			try {
-				const response = await send('PUT', urls.plantKey, { key })
+				const response = await send('PUT', urls.plantKey, { key: input.value })
 				if (!response.ok) {
-					throw new Error('Could not save the key.')
+					throw new Error(response.status)
 				}
-				await identifyPlant(file, result)
+				hasPlantKey = true
+				error.textContent = ''
+				form.replaceWith(plantKeyForm())
 			} catch (e) {
-				result.textContent = e.message
+				error.textContent = 'Could not save the Pl@ntNet API key.'
 			}
 		})
-		result.replaceChildren(form)
-		input.focus()
+		return form
 	}
 
 	function viewFor(file) {
@@ -350,7 +359,7 @@
 	// The whole path, with a link on each folder along the way
 	function showPath(line, file) {
 		if (file.path === '') {
-			line.append(element('b', { className: 'name', textContent: 'Excluded Folders' }))
+			line.append(element('b', { className: 'name', textContent: 'Settings' }))
 			return
 		}
 		const names = file.path.split('/').slice(1)
@@ -385,7 +394,7 @@
 		if (file.folder) {
 			const count = filesIn(file).length
 			const detail = card.querySelector('.detail')
-			detail.textContent = lock(file)
+			detail.textContent = file.path === '' ? '' : lock(file)
 				|| 'Folder with ' + count + (count === 1 ? ' file' : ' files') + ' in all'
 			if (file.path && (excluded.includes(file.path) || !isExcluded(file.path))) {
 				detail.append(excludeButton(file.path))
@@ -508,7 +517,7 @@
 	// Why an item cannot be swept, if so
 	function lock(item) {
 		if (item.path === '') {
-			return 'Files in excluded folders never come up, and cannot be swept'
+			return 'Settings'
 		}
 		if (isExcluded(item.path)) {
 			return 'Excluded'
@@ -711,12 +720,12 @@
 		sweepButton = app.querySelector('.sweep')
 		keepButton = app.querySelector('.keep')
 		undoButton = app.querySelector('.undo')
-		const excludedButton = app.querySelector('.excluded')
+		const settingsButton = app.querySelector('.settings')
 
 		sweepButton.addEventListener('click', sweep)
 		keepButton.addEventListener('click', keep)
 		undoButton.addEventListener('click', undo)
-		excludedButton.addEventListener('click', () => goTo(''))
+		settingsButton.addEventListener('click', () => goTo(''))
 		document.addEventListener('keydown', onKey)
 
 		try {
@@ -729,7 +738,8 @@
 			const result = await response.json()
 			icons = result.icons
 			excluded = result.excluded
-			excludedButton.disabled = false
+			hasPlantKey = result.hasPlantKey
+			settingsButton.disabled = false
 			files = shuffle(result.files)
 			known = new Set(files)
 			setAside()
