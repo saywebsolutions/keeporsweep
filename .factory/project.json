@@ -1,0 +1,8 @@
+{
+  "image": "full",
+  "merge": true,
+  "reviewers": ["reviewer"],
+  "gates": [
+    { "name": "js", "command": ["node", "--check", "js/script.js"], "timeout_seconds": 60 }
+  ]
+}
