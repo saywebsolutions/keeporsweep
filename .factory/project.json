@@ -3,6 +3,7 @@
   "merge": true,
   "reviewers": ["reviewer"],
   "gates": [
-    { "name": "js", "command": ["node", "--check", "js/script.js"], "timeout_seconds": 60 }
+    { "name": "js", "command": ["node", "--check", "js/script.js"], "timeout_seconds": 60 },
+    { "name": "php", "command": ["sh", "-c", "find . -name \"*.php\" -not -path \"./.git/*\" -print0 | xargs -0 -n1 php -l"], "timeout_seconds": 120 }
   ]
 }
