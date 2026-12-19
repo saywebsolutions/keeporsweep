@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\KeepOrSweep\Controller;
 
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\Config\IUserConfig;
@@ -54,6 +55,8 @@ class ApiController extends Controller {
 			'files' => $files,
 			'icons' => (object)$icons,
 			'excluded' => json_decode($this->config->getUserValue($this->userId, $this->appName, 'excluded', '[]')),
+			'folder' => $this->config->getUserValue($this->userId, $this->appName, 'folder', ''),
+			'subfolders' => $this->config->getUserValue($this->userId, $this->appName, 'subfolders', '0') === '1',
 			'hasPlantKey' => $this->userConfig->getValueString($this->userId, $this->appName, 'plantnet_key') !== '',
 		]);
 	}
@@ -68,6 +71,27 @@ class ApiController extends Controller {
 		$folders = array_values(array_filter($folders, is_string(...)));
 		$this->config->setUserValue($this->userId, $this->appName, 'excluded', json_encode($folders, JSON_THROW_ON_ERROR));
 		return new DataResponse($folders);
+	}
+
+	/**
+	 * Remember the one folder whose files come up. An empty path means the whole Nextcloud.
+	 *
+	 * @param string $folder path from the user's root
+	 */
+	#[NoAdminRequired]
+	public function folder(string $folder = '', bool $subfolders = false): DataResponse {
+		$folder = rtrim($folder, '/');
+		if ($folder === '') {
+			$this->config->deleteUserValue($this->userId, $this->appName, 'folder');
+			$this->config->deleteUserValue($this->userId, $this->appName, 'subfolders');
+			return new DataResponse(['folder' => '', 'subfolders' => false]);
+		}
+		if ($folder[0] !== '/' || str_contains($folder, "\0") || in_array('..', explode('/', $folder), true)) {
+			return new DataResponse([], Http::STATUS_BAD_REQUEST);
+		}
+		$this->config->setUserValue($this->userId, $this->appName, 'folder', $folder);
+		$this->config->setUserValue($this->userId, $this->appName, 'subfolders', $subfolders ? '1' : '0');
+		return new DataResponse(['folder' => $folder, 'subfolders' => $subfolders]);
 	}
 
 	private function walk(Folder $folder): \Generator {

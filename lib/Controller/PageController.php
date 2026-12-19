@@ -33,6 +33,7 @@ class PageController extends Controller {
 		$response = new TemplateResponse($this->appName, 'index', [
 			'files' => $this->urlGenerator->linkToRoute('keeporsweep.api.files'),
 			'excluded' => $this->urlGenerator->linkToRoute('keeporsweep.api.exclude'),
+			'folder' => $this->urlGenerator->linkToRoute('keeporsweep.api.folder'),
 			'plants' => $this->urlGenerator->linkToRoute('keeporsweep.plant.identify', ['id' => 0]),
 			'plantKey' => $this->urlGenerator->linkToRoute('keeporsweep.plant.saveKey'),
 			'dav' => $dav . '/files/' . $user,

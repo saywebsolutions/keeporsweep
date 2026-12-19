@@ -17,8 +17,10 @@
 	// Paths start with a slash; the root folder is '',
 	// and its card is the settings
 	let files = [] // the pile, next one last
-	let aside = [] // files in excluded folders
+	let aside = [] // files in excluded folders or outside the chosen folder
 	let excluded = [] // paths of folders to leave alone
+	let chosen = '' // the one folder the pile is limited to, '' for the whole Nextcloud
+	let subfolders = false // whether files below the chosen folder count too
 	let hasPlantKey = false
 	let known = new Set() // every file that has not been swept
 	let current = null // { file, card }
@@ -150,6 +152,8 @@
 		if (folder.path === '') {
 			heading('Pl@ntNet API key, to identify plants')
 			row(plantKeyForm())
+			heading('Folder: only its files come up')
+			row(...folderChoice())
 			heading('Excluded folders: their files never come up, and cannot be swept')
 			excluded.forEach((path) => row(folderLink(path, path), excludeButton(path)))
 			if (!excluded.length) {
@@ -157,7 +161,8 @@
 			}
 			heading('Your folders')
 			folder.children.filter((child) => child.folder && !isExcluded(pathOf(child)))
-				.forEach((child) => row(folderLink(pathOf(child), child.name), size(child), excludeButton(pathOf(child))))
+				.forEach((child) => row(folderLink(pathOf(child), child.name), size(child),
+					useOnlyButton(pathOf(child)), excludeButton(pathOf(child))))
 		} else {
 			const inside = new Set(filesIn(folder).map((file) => file.path))
 			const fileName = (child) => inside.has(pathOf(child)) && !isExcluded(pathOf(child))
@@ -180,12 +185,13 @@
 		return excluded.some((one) => (path + '/').startsWith(one + '/'))
 	}
 
-	// Sort the pile again after a change: excluded files out, others back in at the bottom
+	// Sort the pile again after a change: excluded files and files outside the chosen folder out,
+	// others back in at the bottom. Swept files stay aside, as undo can bring them back.
 	function setAside() {
 		const all = [...new Set([...aside, ...files])]
-		const out = (item) => !item.folder && isExcluded(item.path)
+		const out = (item) => !item.folder && (isExcluded(item.path) || !inScope(item.path))
 		aside = all.filter(out)
-		files = all.filter((item) => !out(item))
+		files = all.filter((item) => !out(item) && (item.folder || known.has(item)))
 	}
 
 	function excludeButton(path) {
@@ -220,6 +226,54 @@
 			}
 		})
 		return button
+	}
+
+	/* The chosen folder */
+
+	function inScope(path) {
+		if (!chosen) {
+			return true
+		}
+		return subfolders
+			? path.startsWith(chosen + '/')
+			: path.slice(0, path.lastIndexOf('/')) === chosen
+	}
+
+	async function saveFolder(folder, withSubfolders, control) {
+		control.disabled = true
+		try {
+			const response = await send('PUT', urls.folder, { folder, subfolders: withSubfolders })
+			if (!response.ok) {
+				throw new Error(response.status)
+			}
+			chosen = folder
+			subfolders = withSubfolders
+			error.textContent = ''
+			gather()
+			setAside()
+			next()
+		} catch (e) {
+			error.textContent = 'Could not save the chosen folder.'
+			control.disabled = false
+		}
+	}
+
+	function useOnlyButton(path) {
+		const button = element('button', { type: 'button', textContent: 'Use only this folder', disabled: path === chosen })
+		button.setAttribute('aria-label', 'Use only ' + path)
+		button.addEventListener('click', () => saveFolder(path, subfolders, button))
+		return button
+	}
+
+	// The chosen folder, Include subfolders and Clear, for one row of the settings
+	function folderChoice() {
+		const box = element('input', { type: 'checkbox', checked: subfolders, disabled: !chosen })
+		box.addEventListener('change', () => saveFolder(chosen, box.checked, box))
+		const label = element('label', { className: 'subfolders' })
+		label.append(box, ' Include subfolders')
+		const clear = element('button', { type: 'button', textContent: 'Clear', disabled: !chosen })
+		clear.addEventListener('click', () => saveFolder('', false, clear))
+		return [chosen ? folderLink(chosen, chosen) : 'Your whole Nextcloud', label, clear]
 	}
 
 	/* Workflows: things to do with a file besides keeping or sweeping it.
@@ -400,6 +454,9 @@
 			const detail = card.querySelector('.detail')
 			detail.textContent = file.path === '' ? '' : lock(file)
 				|| 'Folder with ' + count + (count === 1 ? ' file' : ' files') + ' in all'
+			if (file.path && !isExcluded(file.path)) {
+				detail.append(useOnlyButton(file.path))
+			}
 			if (file.path && (excluded.includes(file.path) || !isExcluded(file.path))) {
 				detail.append(excludeButton(file.path))
 			}
@@ -428,7 +485,9 @@
 		if (current) {
 			current.card.inert = false
 		} else {
-			message.textContent = 'That’s all! Reload to go again.'
+			message.textContent = chosen
+				? 'That’s all in ' + chosen + '! Reload to go again.'
+				: 'That’s all! Reload to go again.'
 		}
 		message.hidden = Boolean(current)
 		history.replaceState(history.state, '', current && !current.file.folder
@@ -474,8 +533,10 @@
 		}
 	}
 
+	// Taken from aside too, so a file opened by its path does not come up again once decided
 	function layOnTop(file) {
 		files = files.filter((other) => other !== file)
+		aside = aside.filter((other) => other !== file)
 		files.push(file)
 	}
 
@@ -790,6 +851,8 @@
 			const result = await response.json()
 			icons = result.icons
 			excluded = result.excluded
+			chosen = result.folder
+			subfolders = result.subfolders
 			hasPlantKey = result.hasPlantKey
 			settingsButton.disabled = false
 			files = shuffle(result.files)
