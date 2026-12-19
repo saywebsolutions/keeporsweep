@@ -435,7 +435,11 @@
 			rel: 'noopener',
 			href: inApp
 				? urls.iphone + file.id
-				: urls.open + '?' + new URLSearchParams(file.folder ? { dir: file.path } : { fileid: file.id }),
+				: file.folder
+					? urls.open + '?' + new URLSearchParams({ dir: file.path })
+					// Files ignores ?fileid=, it only opens a file from its own route with openfile
+					: urls.open + 'files/' + file.id + '?'
+						+ new URLSearchParams({ dir: path || '/', openfile: 'true' }),
 		}))
 	}
 
