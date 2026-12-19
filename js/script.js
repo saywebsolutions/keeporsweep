@@ -19,7 +19,7 @@
 	let files = [] // the pile, next one last
 	let aside = [] // files in excluded folders or outside the chosen folder
 	let excluded = [] // paths of folders to leave alone
-	let chosen = '' // the one folder the pile is limited to, '' for the whole Nextcloud
+	let chosen = '' // the one folder the pile is limited to, '/' for the top one, '' for the whole Nextcloud
 	let subfolders = false // whether files below the chosen folder count too
 	let hasPlantKey = false
 	let known = new Set() // every file that has not been swept
@@ -160,6 +160,7 @@
 				row('None yet')
 			}
 			heading('Your folders')
+			row(folderLink('', '/'), useOnlyButton('/'))
 			folder.children.filter((child) => child.folder && !isExcluded(pathOf(child)))
 				.forEach((child) => row(folderLink(pathOf(child), child.name), size(child),
 					useOnlyButton(pathOf(child)), excludeButton(pathOf(child))))
@@ -234,9 +235,10 @@
 		if (!chosen) {
 			return true
 		}
+		const base = chosen === '/' ? '' : chosen
 		return subfolders
-			? path.startsWith(chosen + '/')
-			: path.slice(0, path.lastIndexOf('/')) === chosen
+			? path.startsWith(base + '/')
+			: path.slice(0, path.lastIndexOf('/')) === base
 	}
 
 	async function saveFolder(folder, withSubfolders, control) {
@@ -273,7 +275,7 @@
 		label.append(box, ' Include subfolders')
 		const clear = element('button', { type: 'button', textContent: 'Clear', disabled: !chosen })
 		clear.addEventListener('click', () => saveFolder('', false, clear))
-		return [chosen ? folderLink(chosen, chosen) : 'Your whole Nextcloud', label, clear]
+		return [chosen ? folderLink(chosen === '/' ? '' : chosen, chosen) : 'Your whole Nextcloud', label, clear]
 	}
 
 	/* Workflows: things to do with a file besides keeping or sweeping it.
@@ -400,7 +402,7 @@
 		const link = element('a', {
 			textContent: text,
 			title: 'Go to this folder',
-			href: urls.open + '?' + new URLSearchParams({ dir: path }),
+			href: urls.open + '?' + new URLSearchParams({ dir: path || '/' }),
 		})
 		link.addEventListener('click', (event) => {
 			if (!event.ctrlKey && !event.metaKey && !event.shiftKey) { // those open a tab

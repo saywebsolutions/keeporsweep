@@ -74,13 +74,17 @@ class ApiController extends Controller {
 	}
 
 	/**
-	 * Remember the one folder whose files come up. An empty path means the whole Nextcloud.
+	 * Remember the one folder whose files come up. An empty path means the whole Nextcloud,
+	 * '/' the top folder.
 	 *
 	 * @param string $folder path from the user's root
 	 */
 	#[NoAdminRequired]
 	public function folder(string $folder = '', bool $subfolders = false): DataResponse {
-		$folder = rtrim($folder, '/');
+		// '/' stays: trimmed it would be empty, which means no folder chosen
+		if ($folder !== '/') {
+			$folder = rtrim($folder, '/');
+		}
 		if ($folder === '') {
 			$this->config->deleteUserValue($this->userId, $this->appName, 'folder');
 			$this->config->deleteUserValue($this->userId, $this->appName, 'subfolders');
