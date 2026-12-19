@@ -5,6 +5,7 @@
 <div id="keeporsweep"
 	data-files="<?php p($_['files']); ?>"
 	data-excluded="<?php p($_['excluded']); ?>"
+	data-folder="<?php p($_['folder']); ?>"
 	data-plants="<?php p($_['plants']); ?>"
 	data-plant-key="<?php p($_['plantKey']); ?>"
 	data-dav="<?php p($_['dav']); ?>"

@@ -166,6 +166,7 @@
 }
 
 #keeporsweep .view li a { font-weight: bold; }
+#keeporsweep .view li .subfolders { margin-left: auto; }
 #keeporsweep .view li .of { flex: none; margin-left: auto; color: var(--color-text-maxcontrast); }
 
 #keeporsweep .view li.heading {
