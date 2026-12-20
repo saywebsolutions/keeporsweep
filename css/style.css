@@ -319,14 +319,27 @@
 	border: 0;
 }
 
-/* No room beside the actions: go below them */
-@media (max-width: 1000px) {
-	#keeporsweep .settings { position: static; }
+/* Phones and tablets, where Nextcloud switches to its mobile layout: edge to edge.
+   No room beside the actions there, so Settings goes below them. */
+@media (max-width: 1024px) {
+	#content.app-keeporsweep {
+		width: 100%;
+		margin-left: 0;
+		margin-right: 0;
+		padding-left: 0;
+		padding-right: 0;
+	}
+
+	#keeporsweep { padding-left: 0; padding-right: 0; }
+	#keeporsweep .stack { max-width: none; }
+	#keeporsweep .actions { align-self: stretch; }
+	#keeporsweep .actions button { flex: 1; min-width: 0; }
+	#keeporsweep .settings { position: static; align-self: stretch; }
 }
 
 @media (max-width: 500px) {
-	#keeporsweep .actions { gap: 8px; width: 100%; }
-	#keeporsweep .actions button { flex: 1; min-width: 0; padding: 0 4px; }
+	#keeporsweep .actions { gap: 8px; }
+	#keeporsweep .actions button { padding: 0 4px; }
 }
 
 #keeporsweep .actions button:hover:enabled { filter: brightness(90%); }
