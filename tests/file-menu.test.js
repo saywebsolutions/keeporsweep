@@ -50,6 +50,7 @@ function fakeElement(tag) {
 		addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener) },
 		setAttribute(name, value) { this.attributes[name] = String(value) },
 		querySelector(selector) { return (this.selected[selector] ||= fakeElement('div')) },
+		querySelectorAll() { return [] },
 		closest() { return null },
 		contains(other) {
 			for (let node = other; node; node = node.parent) {
@@ -72,7 +73,7 @@ function fakeElement(tag) {
 }
 
 // Starts js/script.js on a fake page with the given files and chosen folder
-async function startApp({ files, folder = '', subfolders = false, excluded = [] }) {
+async function startApp({ files, folder = '', subfolders = false, excluded = [], moveStatus = 201 }) {
 	const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'script.js'), 'utf8')
 	const app = fakeElement('div')
 	app.dataset = {
@@ -118,6 +119,12 @@ async function startApp({ files, folder = '', subfolders = false, excluded = [] 
 					status: 200,
 					json: async () => ({ icons: {}, excluded, folder, subfolders, hasPlantKey: false, files }),
 				}
+			}
+			if (options.method === 'MOVE') {
+				if (moveStatus === 'offline') {
+					throw new TypeError('Failed to fetch')
+				}
+				return { ok: moveStatus < 300, status: moveStatus, text: async () => '' }
 			}
 			return { ok: true, status: 201, json: async () => ({}), text: async () => '' }
 		},
@@ -168,7 +175,11 @@ async function startApp({ files, folder = '', subfolders = false, excluded = [] 
 		for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
 	}
 	const runTimers = () => context.timers.splice(0).forEach((callback) => callback && callback())
-	return { app, currentPath, nameLink, menu, key, pointerdown, moveTo, runTimers, requests }
+	const settle = async () => {
+		for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
+	}
+	const button = (name) => app.querySelector('.' + name)
+	return { app, currentPath, nameLink, menu, key, pointerdown, moveTo, runTimers, requests, settle, button }
 }
 
 function pile() {
@@ -178,27 +189,106 @@ function pile() {
 	]
 }
 
+// The MOVE request sent for the file at the given path
+function moveRequest(requests, from) {
+	return requests.find(({ url, options }) => options.method === 'MOVE'
+		&& url === '/remote.php/dav/files/alice' + from)
+}
+
 for (const [where, destination, expected] of [
 	['outside the chosen folder', '/Other', '/Other/'],
 	['into a subfolder of the chosen folder', '/Docs/Sub', '/Docs/Sub/'],
 	['into the top folder', '/', '/'],
 ]) {
-	test('with a folder chosen, a file moved ' + where + ' stays on the card with its new path', async () => {
-		const { currentPath, moveTo } = await startApp({ files: pile(), folder: '/Docs', subfolders: false })
+	test('with a folder chosen, a file moved ' + where + ' is kept and the next file comes up', async () => {
+		const { currentPath, moveTo, requests, button } = await startApp({ files: pile(), folder: '/Docs', subfolders: false })
 		const before = currentPath()
 		assert.match(before, /^\/Docs\/[ab]\.bin$/)
 		const moved = expected + before.slice('/Docs/'.length)
 		await moveTo(destination)
-		assert.strictEqual(currentPath(), moved,
-			'the moved file should stay on the card, but the card now shows ' + currentPath())
+		const request = moveRequest(requests, before)
+		assert.ok(request, 'a MOVE request should be sent for ' + before)
+		assert.strictEqual(request.options.headers.Destination, 'https://cloud.example.com/remote.php/dav/files/alice' + moved)
+		assert.notStrictEqual(currentPath(), before, 'the next file should come up')
+		assert.notStrictEqual(currentPath(), moved)
+		assert.match(currentPath(), /^\/Docs\/[ab]\.bin$/)
+		assert.strictEqual(button('undo').textContent, 'Undo Keep')
 	})
 }
 
-test('with no folder chosen, a moved file stays on the card as before', async () => {
-	const { currentPath, moveTo } = await startApp({ files: pile() })
+test('with no folder chosen, a moved file is kept and the next file comes up', async () => {
+	const { currentPath, moveTo, requests, button } = await startApp({ files: pile() })
 	const before = currentPath()
 	await moveTo('/Other')
-	assert.strictEqual(currentPath(), '/Other' + before.slice(before.lastIndexOf('/')))
+	assert.ok(moveRequest(requests, before))
+	assert.match(currentPath(), /^\/Docs\/[ab]\.bin$/)
+	assert.notStrictEqual(currentPath(), before)
+	assert.strictEqual(button('undo').textContent, 'Undo Keep')
+})
+
+test('undo after a move brings the file back at its new path without moving it back', async () => {
+	const { currentPath, moveTo, requests, button, settle } = await startApp({ files: pile() })
+	const before = currentPath()
+	const moved = '/Other' + before.slice(before.lastIndexOf('/'))
+	await moveTo('/Other')
+	const moves = requests.filter(({ options }) => options.method === 'MOVE').length
+	button('undo').click()
+	await settle()
+	assert.strictEqual(currentPath(), moved)
+	assert.strictEqual(requests.filter(({ options }) => options.method === 'MOVE').length, moves,
+		'undo should not move the file back')
+	assert.strictEqual(button('undo').textContent, 'Undo')
+
+	// Sweep works on the new path
+	button('sweep').click()
+	await settle()
+	assert.ok(requests.some(({ url, options }) => options.method === 'DELETE'
+		&& url === '/remote.php/dav/files/alice' + moved), 'sweep should delete the file at its new path')
+})
+
+test('keep works on a moved file brought back by undo, and it does not come up again', async () => {
+	const { app, currentPath, moveTo, button, settle } = await startApp({ files: pile() })
+	const before = currentPath()
+	const moved = '/Other' + before.slice(before.lastIndexOf('/'))
+	await moveTo('/Other')
+	const other = currentPath()
+	button('undo').click()
+	await settle()
+	assert.strictEqual(currentPath(), moved)
+	button('keep').click()
+	assert.strictEqual(currentPath(), other)
+	button('keep').click()
+	assert.strictEqual(app.querySelector('.message').hidden, false,
+		'no file should be left, the moved one should not come up again, but the card shows ' + currentPath())
+	assert.match(app.querySelector('.message').textContent, /^That’s all!/)
+})
+
+for (const [what, options, destination] of [
+	['cancelling the picker', {}, null],
+	['a name clash', { moveStatus: 412 }, '/Other'],
+	['a failed move', { moveStatus: 500 }, '/Other'],
+	['a move that cannot reach the server', { moveStatus: 'offline' }, '/Other'],
+]) {
+	test('after ' + what + ' the file stays on the card and nothing is kept', async () => {
+		const { app, currentPath, moveTo, button } = await startApp({ files: pile(), ...options })
+		const before = currentPath()
+		await moveTo(destination)
+		assert.strictEqual(currentPath(), before)
+		assert.strictEqual(button('undo').textContent, 'Undo')
+		assert.strictEqual(button('undo').disabled, true)
+		if (destination) {
+			assert.notStrictEqual(app.querySelector('.error').textContent, '', 'the problem should be shown')
+		}
+	})
+}
+
+test('a file moved into an excluded folder leaves the pile with nothing to undo', async () => {
+	const { currentPath, moveTo, button } = await startApp({ files: pile(), excluded: ['/Private'] })
+	const before = currentPath()
+	await moveTo('/Private')
+	assert.match(currentPath(), /^\/Docs\/[ab]\.bin$/)
+	assert.notStrictEqual(currentPath(), before)
+	assert.strictEqual(button('undo').textContent, 'Undo')
 })
 
 test('Tab closes the menu on the file name', async () => {

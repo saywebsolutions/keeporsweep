@@ -561,7 +561,7 @@
 		return folder.replace(/\/+$/, '') + file.path.slice(file.path.lastIndexOf('/'))
 	}
 
-	// Not an undo step: moving it back is done the same way
+	// A move counts as a keep; undoing it brings the file back at its new path, without moving it
 	async function move(file, folder) {
 		const path = movedPath(file, folder)
 		if (path === file.path) {
@@ -591,13 +591,14 @@
 		file.path = path
 		error.textContent = ''
 		if (current && current.file === file) {
-			gather()
-			setAside()
-			// The moved file stays on the card wherever it went, unless it went into an excluded folder
-			if (!isExcluded(path)) {
-				layOnTop(file)
+			if (isExcluded(path)) {
+				// Into an excluded folder it leaves the pile, with nothing to undo
+				gather()
+				setAside()
+				next()
+			} else {
+				keep()
 			}
-			next()
 		}
 	}
 
