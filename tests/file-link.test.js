@@ -15,9 +15,21 @@ function fakeElement(tag) {
 		tagName: tag.toUpperCase(),
 		children: [],
 		attributes: {},
+		listeners: {},
+		style: {},
 		append(...items) { this.children.push(...items) },
-		addEventListener() {},
+		addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener) },
 		setAttribute(name, value) { this.attributes[name] = String(value) },
+		get firstChild() { return this.children[0] },
+		focus() {},
+		remove() { this.removed = true },
+		// Returns whether the default action, such as following the link, still happens
+		dispatch(type, properties) {
+			const event = { type, defaultPrevented: false, preventDefault() { this.defaultPrevented = true }, ...properties }
+			;(this.listeners[type] || []).forEach((listener) => listener(event))
+			return !event.defaultPrevented
+		},
+		click() { this.clicked = this.dispatch('click') },
 	}
 }
 
@@ -26,7 +38,7 @@ function loadShowPath(userAgent) {
 	let source = fs.readFileSync(path.join(__dirname, '..', 'js', 'script.js'), 'utf8')
 	const end = source.lastIndexOf('})()')
 	source = source.slice(0, end)
-		+ '\tglobalThis.__testing = { showPath, setUrls: (value) => { urls = value } }\n'
+		+ '\tglobalThis.__testing = { showPath, davUrl, movedPath, setUrls: (value) => { urls = value }, setApp: (value) => { app = value } }\n'
 		+ source.slice(end)
 	const context = {
 		document: {
@@ -39,6 +51,12 @@ function loadShowPath(userAgent) {
 		URLSearchParams,
 		URL,
 		console,
+		innerWidth: 800,
+		innerHeight: 600,
+		// Timers run only when a test says so
+		timers: [],
+		setTimeout(callback) { context.timers.push(callback); return context.timers.length },
+		clearTimeout(id) { if (id) context.timers[id - 1] = null },
 	}
 	context.window = context
 	context.globalThis = context
@@ -54,7 +72,10 @@ function loadShowPath(userAgent) {
 		pdf: '',
 		trash: '/remote.php/dav/trashbin/alice',
 	})
-	return context.__testing.showPath
+	context.__testing.runTimers = () => context.timers.splice(0).forEach((callback) => callback && callback())
+	context.__testing.app = fakeElement('div')
+	context.__testing.setApp(context.__testing.app)
+	return context.__testing
 }
 
 function nameLink(showPath, file) {
@@ -80,7 +101,7 @@ function assertOpensFile(href, file, parent) {
 const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0'
 
 test('on desktop the name of a file in the top folder opens that file in Files', () => {
-	const showPath = loadShowPath(DESKTOP)
+	const { showPath } = loadShowPath(DESKTOP)
 	const file = { id: 42, path: '/notes.txt', mime: 'text/plain', size: 10, mtime: 0 }
 	const link = nameLink(showPath, file)
 	assert.strictEqual(link.target, '_blank')
@@ -88,7 +109,7 @@ test('on desktop the name of a file in the top folder opens that file in Files',
 })
 
 test('on desktop the name of a file in a subfolder, with spaces and special characters, opens that file in Files', () => {
-	const showPath = loadShowPath(DESKTOP)
+	const { showPath } = loadShowPath(DESKTOP)
 	const file = { id: 1234, path: '/Photos/Trip & Co #1/ü 50%.jpg', mime: 'image/jpeg', size: 10, mtime: 0 }
 	const link = nameLink(showPath, file)
 	assert.strictEqual(link.target, '_blank')
@@ -96,13 +117,71 @@ test('on desktop the name of a file in a subfolder, with spaces and special char
 })
 
 test('folder links and the iPhone link stay as they were', () => {
-	const desktop = loadShowPath(DESKTOP)
+	const desktop = loadShowPath(DESKTOP).showPath
 	const folder = { id: 7, folder: true, path: '/Photos/Trip & Co #1' }
 	assert.strictEqual(nameLink(desktop, folder).href,
 		'/apps/files/?' + new URLSearchParams({ dir: folder.path }))
 
-	const iphone = loadShowPath('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')
+	const iphone = loadShowPath('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)').showPath
 	const file = { id: 1234, path: '/Photos/a.jpg', mime: 'image/jpeg' }
 	assert.strictEqual(nameLink(iphone, file).href,
 		'nextcloud://open-file?user=alice&link=' + encodeURIComponent(ORIGIN + '/index.php/f/') + '1234')
+})
+
+test('a plain click on the file name still opens the file', () => {
+	const { showPath, app } = loadShowPath(DESKTOP)
+	const link = nameLink(showPath, { id: 42, path: '/notes.txt', mime: 'text/plain' })
+	assert.strictEqual(link.dispatch('click'), true)
+	assert.strictEqual(app.children.length, 0)
+})
+
+test('a right-click on the file name brings up Open and Move…, and Open opens the file', () => {
+	const { showPath, app } = loadShowPath(DESKTOP)
+	const link = nameLink(showPath, { id: 42, path: '/notes.txt', mime: 'text/plain' })
+	assert.strictEqual(link.dispatch('contextmenu', { clientX: 10, clientY: 20 }), false)
+	const menu = app.children[0]
+	assert.strictEqual(menu.className, 'menu')
+	assert.deepStrictEqual(menu.children.map((item) => item.textContent), ['Open', 'Move…'])
+	menu.children[0].dispatch('click')
+	assert.strictEqual(menu.removed, true)
+	assert.strictEqual(link.clicked, true)
+})
+
+test('folder names have no menu', () => {
+	const { showPath, app } = loadShowPath(DESKTOP)
+	const line = fakeElement('div')
+	showPath(line, { id: 7, folder: true, path: '/Photos/Trip' })
+	for (const link of line.children.filter((child) => typeof child === 'object')) {
+		assert.strictEqual(link.dispatch('contextmenu', {}), true)
+	}
+	assert.strictEqual(app.children.length, 0)
+})
+
+test('a moved file goes to the same name in the chosen folder, the top one too', () => {
+	const { davUrl, movedPath } = loadShowPath(DESKTOP)
+	const file = { path: '/Photos/Trip & Co #1/ü 50%.jpg' }
+	assert.strictEqual(movedPath(file, '/'), '/ü 50%.jpg')
+	assert.strictEqual(movedPath(file, ''), '/ü 50%.jpg')
+	assert.strictEqual(movedPath(file, '/Old stuff/a?b'), '/Old stuff/a?b/ü 50%.jpg')
+	assert.strictEqual(davUrl({ path: movedPath(file, '/') }), '/remote.php/dav/files/alice/%C3%BC%2050%25.jpg')
+	assert.strictEqual(davUrl({ path: movedPath(file, '/Old stuff/a?b/') }),
+		'/remote.php/dav/files/alice/Old%20stuff/a%3Fb/%C3%BC%2050%25.jpg')
+})
+
+test('a long press brings up the menu and does not also open the file; a short tap opens it', () => {
+	const { showPath, app, runTimers } = loadShowPath(DESKTOP)
+	const link = nameLink(showPath, { id: 42, path: '/notes.txt', mime: 'text/plain' })
+	const touch = { touches: [{ clientX: 10, clientY: 20 }] }
+
+	link.dispatch('touchstart', touch)
+	assert.strictEqual(link.dispatch('touchend'), true)
+	runTimers()
+	assert.strictEqual(app.children.length, 0)
+	assert.strictEqual(link.dispatch('click'), true)
+
+	link.dispatch('touchstart', touch)
+	runTimers()
+	assert.strictEqual(app.children[0].className, 'menu')
+	assert.strictEqual(link.dispatch('touchend'), false)
+	assert.strictEqual(link.dispatch('click'), false)
 })
