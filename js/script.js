@@ -427,7 +427,7 @@
 			line.append('/', folderLink(path, folder))
 		}
 		const inApp = !file.folder && /iPhone/.test(navigator.userAgent)
-		line.append('/', element('a', {
+		const link = element('a', {
 			className: 'name',
 			textContent: name,
 			title: inApp ? 'Open in the Nextcloud app' : 'Open in Files',
@@ -440,7 +440,153 @@
 					// Files ignores ?fileid=, it only opens a file from its own route with openfile
 					: urls.open + 'files/' + file.id + '?'
 						+ new URLSearchParams({ dir: path || '/', openfile: 'true' }),
-		}))
+		})
+		if (!file.folder) {
+			addMenu(link, file)
+		}
+		line.append('/', link)
+	}
+
+	/* The menu on a file's name: a long press or a right-click */
+
+	let menu = null
+
+	function addMenu(link, file) {
+		let timer = null
+		let start = null
+		let pressed = false // the click after a long press does not open the file
+		const open = () => {
+			pressed = false
+			link.click()
+		}
+		link.addEventListener('contextmenu', (event) => {
+			event.preventDefault()
+			showMenu(file, open, event.clientX, event.clientY)
+		})
+		link.addEventListener('touchstart', (event) => {
+			pressed = false
+			start = event.touches[0]
+			clearTimeout(timer)
+			timer = setTimeout(() => {
+				pressed = true
+				showMenu(file, open, start.clientX, start.clientY)
+			}, 500)
+		}, { passive: true })
+		link.addEventListener('touchmove', (event) => {
+			const touch = event.touches[0]
+			if (Math.hypot(touch.clientX - start.clientX, touch.clientY - start.clientY) > 10) {
+				clearTimeout(timer)
+			}
+		}, { passive: true })
+		link.addEventListener('touchcancel', () => clearTimeout(timer))
+		link.addEventListener('touchend', (event) => {
+			clearTimeout(timer)
+			if (pressed) {
+				event.preventDefault()
+			}
+		})
+		link.addEventListener('click', (event) => {
+			if (pressed) {
+				pressed = false
+				event.preventDefault()
+			}
+		})
+	}
+
+	function showMenu(file, open, x, y) {
+		closeMenu()
+		menu = element('div', { className: 'menu' })
+		menu.setAttribute('role', 'menu')
+		const item = (text, action) => {
+			const button = element('button', { type: 'button', textContent: text })
+			button.setAttribute('role', 'menuitem')
+			button.addEventListener('click', () => {
+				closeMenu()
+				action()
+			})
+			return button
+		}
+		menu.append(item('Open', open), item('Move…', () => pickFolder(file)))
+		app.append(menu)
+		menu.style.left = Math.max(0, Math.min(x, innerWidth - menu.offsetWidth)) + 'px'
+		menu.style.top = Math.max(0, Math.min(y, innerHeight - menu.offsetHeight)) + 'px'
+		menu.firstChild.focus()
+	}
+
+	function closeMenu() {
+		if (menu) {
+			menu.remove()
+			menu = null
+		}
+	}
+
+	// Keys while the menu is open: only its own
+	function menuKey(event) {
+		const items = [...menu.children]
+		const at = items.indexOf(document.activeElement)
+		if (event.key === 'Escape') {
+			event.preventDefault()
+			closeMenu()
+		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			event.preventDefault()
+			items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus()
+		} else if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Tab') {
+			event.preventDefault()
+		}
+	}
+
+	// Nextcloud's own folder picker, as Files uses for Move
+	function pickFolder(file) {
+		const dialogs = window.OC && window.OC.dialogs
+		if (!dialogs || !dialogs.filepicker) {
+			error.textContent = 'Could not open the folder picker.'
+			return
+		}
+		const parent = file.path.slice(0, file.path.lastIndexOf('/'))
+		dialogs.filepicker('Move ' + file.path.slice(parent.length + 1),
+			(folder) => typeof folder === 'string' && move(file, folder),
+			false, 'httpd/unix-directory', true, dialogs.FILEPICKER_TYPE_MOVE ?? 2, parent || '/')
+	}
+
+	// Where a file goes in a folder: '/' or '' is the top folder
+	function movedPath(file, folder) {
+		return folder.replace(/\/+$/, '') + file.path.slice(file.path.lastIndexOf('/'))
+	}
+
+	// Not an undo step: moving it back is done the same way
+	async function move(file, folder) {
+		const path = movedPath(file, folder)
+		if (path === file.path) {
+			return
+		}
+		try {
+			const response = await fetch(davUrl(file), {
+				method: 'MOVE',
+				headers: {
+					requesttoken: document.head.dataset.requesttoken,
+					Destination: location.origin + davUrl({ path }),
+					Overwrite: 'F',
+				},
+			})
+			if (response.status === 412) {
+				error.textContent = 'There is already a file called ' + path.slice(path.lastIndexOf('/') + 1)
+					+ ' in ' + (path.slice(0, path.lastIndexOf('/')) || '/') + '. Nothing was moved.'
+				return
+			}
+			if (!response.ok) {
+				throw new Error(response.status)
+			}
+		} catch (e) {
+			error.textContent = 'Could not move ' + file.path + '.'
+			return
+		}
+		file.path = path
+		error.textContent = ''
+		if (current && current.file === file) {
+			gather()
+			setAside()
+			next()
+		}
 	}
 
 	function filesIn(folder) {
@@ -793,6 +939,10 @@
 	}
 
 	function onKey(event) {
+		if (menu) {
+			menuKey(event)
+			return
+		}
 		const target = event.target
 		if (target.closest('input') || app.querySelector('dialog')) {
 			return
@@ -846,6 +996,11 @@
 		undoButton.addEventListener('click', undo)
 		settingsButton.addEventListener('click', () => goTo(''))
 		document.addEventListener('keydown', onKey)
+		document.addEventListener('pointerdown', (event) => {
+			if (menu && !menu.contains(event.target)) {
+				closeMenu()
+			}
+		}, true)
 
 		try {
 			const response = await fetch(urls.files, {
