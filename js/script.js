@@ -485,6 +485,12 @@
 				event.preventDefault()
 			}
 		})
+		// A long press not followed by a click must not swallow the next mouse click
+		link.addEventListener('pointerdown', (event) => {
+			if (event.pointerType !== 'touch') {
+				pressed = false
+			}
+		})
 		link.addEventListener('click', (event) => {
 			if (pressed) {
 				pressed = false
@@ -527,10 +533,12 @@
 		if (event.key === 'Escape') {
 			event.preventDefault()
 			closeMenu()
+		} else if (event.key === 'Tab') {
+			closeMenu() // focus moves on, and the keep and sweep keys work again
 		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault()
 			items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus()
-		} else if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Tab') {
+		} else if (event.key !== 'Enter' && event.key !== ' ') {
 			event.preventDefault()
 		}
 	}
@@ -585,6 +593,10 @@
 		if (current && current.file === file) {
 			gather()
 			setAside()
+			// The moved file stays on the card wherever it went, unless it went into an excluded folder
+			if (!isExcluded(path)) {
+				layOnTop(file)
+			}
 			next()
 		}
 	}
