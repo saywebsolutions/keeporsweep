@@ -29,6 +29,8 @@
 	let decisions = [] // { file, choice, deleted, pile, time, count }, latest last
 	let sweeps = Promise.resolve() // settles when every sweep so far is done
 	let undoing = false
+	// What the buttons and keys do; Tabs puts in its own
+	let actions = { keep, sweep, undo, settings: () => goTo('') }
 
 	function element(tag, properties) {
 		return Object.assign(document.createElement(tag), properties)
@@ -812,13 +814,16 @@
 	}
 
 	function dismiss(choice) {
-		const card = current.card
+		leave(current.card, choice)
+		next()
+	}
+
+	function leave(card, choice) {
 		card.inert = true
 		card.querySelectorAll('video, audio').forEach((media) => media.pause())
 		card.classList.add(choice)
 		// Not animationend: it never fires when animations are turned off
 		setTimeout(() => card.remove(), 300)
-		next()
 	}
 
 	function keep() {
@@ -991,7 +996,7 @@
 		if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key === 'z'
 			&& (target === document.body || app.contains(target))) {
 			event.preventDefault()
-			undo()
+			actions.undo()
 			return
 		}
 		if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
@@ -1005,10 +1010,10 @@
 		}
 		if (confirms || event.key === 'ArrowRight') {
 			event.preventDefault()
-			keep()
+			actions.keep()
 		} else if (event.key === 'ArrowLeft' || event.key === 'Delete') {
 			event.preventDefault()
-			sweep()
+			actions.sweep()
 		}
 	}
 
@@ -1018,6 +1023,260 @@
 			[list[i], list[j]] = [list[j], list[i]]
 		}
 		return list
+	}
+
+	/* Tabs: links from bookmark exports, one at a time. Kept apart from the files, and from the address. */
+
+	let tabExports = [] // as GET /tabs/links gave them
+	let tabPile = [] // undecided links in ticked folders, next one last
+	let tabTotal = 0 // links in ticked folders
+	let tabCurrent = null // { link, card }
+	let tabSettings = null // the settings card, while it is open
+	let tabDecisions = [] // { link, state }, latest last
+	let tabSaves = Promise.resolve() // settles when every save so far is done
+
+	function isWebLink(url) {
+		try {
+			return ['http:', 'https:'].includes(new URL(url).protocol)
+		} catch (e) {
+			return false
+		}
+	}
+
+	function siteName(url) {
+		return new URL(url).hostname.replace(/^www\./, '')
+	}
+
+	function countText(undecided, total) {
+		return undecided.toLocaleString() + ' of ' + total.toLocaleString() + ' undecided'
+	}
+
+	// The links that can come up: in ticked folders, and only web addresses
+	function tabLinks(links) {
+		return links.filter((link) => link.chosen && isWebLink(link.url))
+	}
+
+	function tabCard(link, undecided, total) {
+		const card = element('article', { className: 'card tab' })
+		const body = element('div', { className: 'tab-body' })
+		const address = element('a', { className: 'link', target: '_blank', rel: 'noopener noreferrer', textContent: link.url })
+		// Exactly as stored, a raw & included
+		address.setAttribute('href', link.url)
+		body.append(element('h2', { className: 'title', textContent: link.title || siteName(link.url) }), address)
+		card.append(body,
+			element('p', { className: 'count', textContent: countText(undecided, total) }),
+			// Room for what can be done with a kept link, as Identify Plant on a picture
+			element('div', { className: 'tab-actions' }))
+		return card
+	}
+
+	function tabsSettingsCard(exports) {
+		const card = element('article', { className: 'card' })
+		const view = element('div', { className: 'view' })
+		const list = element('ul')
+		// One box per folder path: the server ticks a path for every export that has it
+		const boxes = new Map() // path key → { box, path, name }
+		for (const one of exports) {
+			list.append(element('li', { className: 'heading', textContent: one.name }))
+			for (const folder of one.folders) {
+				const key = JSON.stringify(folder.path)
+				const first = boxes.get(key)
+				let label
+				if (first) {
+					label = element('span', { className: 'of', textContent: 'Ticked with ' + first.name })
+				} else {
+					const box = element('input', { type: 'checkbox', checked: folder.chosen })
+					box.dataset.path = key
+					boxes.set(key, { box, path: folder.path, name: one.name })
+					box.addEventListener('change', () => saveTabFolders([...boxes.values()], box))
+					label = element('label')
+					label.append(box, ' These are tabs')
+				}
+				const item = element('li')
+				item.append(
+					element('span', { textContent: folder.path.join(' / ') || 'Outside any folder' }),
+					element('span', { className: 'of', textContent: folder.count.toLocaleString() + (folder.count === 1 ? ' link' : ' links') }),
+					label)
+				list.append(item)
+			}
+		}
+		if (!exports.length) {
+			list.append(element('li', { textContent: noTabsNote() }))
+		}
+		view.append(list)
+		card.append(view)
+		return card
+	}
+
+	function noTabsNote() {
+		return 'Put a bookmark export in /keeporsweep/tabs to start.'
+	}
+
+	async function saveTabFolders(boxes, changed) {
+		const folders = boxes.filter(({ box }) => box.checked).map(({ path }) => path)
+		try {
+			await saveInTurn(urls.tabsFolders, { folders })
+		} catch (e) {
+			changed.checked = !changed.checked
+			showError('Could not save which folders hold tabs.')
+			return
+		}
+		try {
+			await loadTabs()
+			showError('')
+		} catch (e) {
+			showError('Your tabs could not be loaded. Reload to try again.')
+			return
+		}
+		if (tabSettings) { // show what is saved now, not what was clicked
+			const fresh = tabsSettingsCard(tabExports)
+			tabSettings.replaceWith(fresh)
+			tabSettings = fresh
+			const again = [...fresh.querySelectorAll('input')].find((box) => box.dataset.path === changed.dataset.path)
+			if (again) {
+				again.focus()
+			}
+		}
+	}
+
+	function toggleTabSettings() {
+		if (tabSettings) {
+			tabSettings.remove()
+			tabSettings = null
+		} else {
+			tabSettings = tabsSettingsCard(tabExports)
+			stack.append(tabSettings)
+		}
+		tabButtons()
+	}
+
+	async function loadTabs() {
+		await tabSaves // so the list has every decision made so far
+		const response = await fetch(urls.tabsLinks, {
+			headers: { requesttoken: document.head.dataset.requesttoken },
+		})
+		if (!response.ok) {
+			throw new Error(response.status)
+		}
+		const result = await response.json()
+		tabExports = result.exports
+		const links = tabLinks(result.links)
+		tabTotal = links.length
+		tabPile = shuffle(links.filter((link) => link.state === 'undecided'))
+		if (tabCurrent) {
+			tabCurrent.card.remove()
+			tabCurrent = null
+		}
+		nextTab()
+	}
+
+	function nextTab() {
+		const link = tabPile.pop()
+		tabCurrent = link ? { link, card: tabCard(link, tabPile.length + 1, tabTotal) } : null
+		if (tabCurrent) {
+			stack.prepend(tabCurrent.card) // under the settings card, if it is open
+		}
+		message.textContent = !tabExports.length
+			? noTabsNote()
+			: !tabExports.some((one) => one.folders.some((folder) => folder.chosen))
+				? 'Choose the folders that hold your tabs under Settings.'
+				: 'That’s all!'
+		tabButtons()
+	}
+
+	function tabButtons() {
+		if (tabCurrent) {
+			tabCurrent.card.inert = Boolean(tabSettings)
+		}
+		message.hidden = Boolean(tabCurrent || tabSettings)
+		sweepButton.hidden = Boolean(tabSettings)
+		keepButton.textContent = tabSettings ? 'Back' : 'Keep'
+		enable(sweepButton, tabCurrent && !tabSettings)
+		enable(keepButton, tabCurrent || tabSettings)
+		const last = tabDecisions[tabDecisions.length - 1]
+		enable(undoButton, last)
+		undoButton.textContent = !last ? 'Undo' : last.state === 'swept' ? 'Undo Sweep' : 'Undo Keep'
+	}
+
+	// Lay the link on top of the pile and show it
+	function putTabBack(link, choice) {
+		link.state = 'undecided'
+		if (tabCurrent) {
+			tabCurrent.card.remove()
+			tabPile.push(tabCurrent.link)
+		}
+		tabPile = tabPile.filter((other) => other.url !== link.url)
+		tabPile.push(link)
+		nextTab()
+		if (choice) {
+			tabCurrent.card.classList.add('back-' + choice)
+		}
+	}
+
+	function decideTab(state) {
+		if (tabSettings) {
+			if (state === 'kept') { // Keep is Back here
+				toggleTabSettings()
+			}
+			return
+		}
+		if (!tabCurrent) {
+			return
+		}
+		const { link, card } = tabCurrent
+		const decision = { link, state }
+		tabDecisions.push(decision)
+		link.state = state
+		leave(card, state)
+		nextTab()
+		saveTabState(link.url, state).catch(() => {
+			showError('Could not save your choice for ' + link.url + '. It is undecided again.')
+			// Undone in the meantime: already back
+			if (tabDecisions.includes(decision)) {
+				tabDecisions = tabDecisions.filter((other) => other !== decision)
+				putTabBack(link)
+			}
+		})
+	}
+
+	function undoTab() {
+		const decision = tabDecisions.pop()
+		if (!decision) {
+			return
+		}
+		const { link, state } = decision
+		putTabBack(link, state)
+		saveTabState(link.url, 'undecided').catch(() => {
+			showError('Could not bring back ' + link.url + '. It is still ' + state + '.')
+			// Decided again in the meantime: that decision stands
+			if (link.state === 'undecided') {
+				link.state = state
+				tabPile = tabPile.filter((other) => other !== link)
+				tabDecisions.push(decision)
+				if (tabCurrent && tabCurrent.link === link) {
+					tabCurrent.card.remove()
+					nextTab()
+				} else {
+					tabButtons()
+				}
+			}
+		})
+	}
+
+	function saveTabState(url, state) {
+		return saveInTurn(urls.tabsState, { url, state })
+	}
+
+	// One after another, in the order made; a failed one does not hold up the rest
+	function saveInTurn(url, body) {
+		const saved = tabSaves.then(async () => {
+			const response = await send('PUT', url, body)
+			if (!response.ok) {
+				throw new Error(response.status)
+			}
+		})
+		tabSaves = saved.catch(() => {})
+		return saved
 	}
 
 	async function start() {
@@ -1032,21 +1291,33 @@
 		undoButton = app.querySelector('.undo')
 		const settingsButton = app.querySelector('.settings')
 
-		sweepButton.addEventListener('click', sweep)
-		keepButton.addEventListener('click', keep)
-		undoButton.addEventListener('click', undo)
+		sweepButton.addEventListener('click', () => actions.sweep())
+		keepButton.addEventListener('click', () => actions.keep())
+		undoButton.addEventListener('click', () => actions.undo())
 		const dismissButton = error.querySelector('.dismiss')
 		dismissButton.addEventListener('click', () => {
 			showError('')
 			dismissButton.blur() // back to the page, so the arrow keys work again
 		})
-		settingsButton.addEventListener('click', () => goTo(''))
+		settingsButton.addEventListener('click', () => actions.settings())
 		document.addEventListener('keydown', onKey)
 		document.addEventListener('pointerdown', (event) => {
 			if (menu && !menu.contains(event.target)) {
 				closeMenu()
 			}
 		}, true)
+
+		if (urls.mode === 'tabs') {
+			actions = { keep: () => decideTab('kept'), sweep: () => decideTab('swept'), undo: undoTab, settings: toggleTabSettings }
+			try {
+				await loadTabs()
+			} catch (e) {
+				message.textContent = 'Your tabs could not be loaded. Reload to try again.'
+				return
+			}
+			settingsButton.disabled = false
+			return
+		}
 
 		try {
 			const response = await fetch(urls.files, {

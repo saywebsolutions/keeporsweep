@@ -135,6 +135,11 @@ check(array_column($fromFile['links'], 'url') === [
 	'https://example.com/after-nested',
 ], 'the fixture gives the links directly in the chosen folder');
 
+// Only links directly in a chosen folder of a current export are chosen
+$chosenUrls = TabsStore::chosenUrls(TabsStore::setChosen($empty, [$tabs]), [$fixture]);
+check(array_keys($chosenUrls) === array_column($fromFile['links'], 'url'), 'chosenUrls gives the links directly in the chosen folder');
+check(TabsStore::chosenUrls($empty, [$fixture]) === [], 'no folder chosen means no chosen urls');
+
 if ($failures > 0) {
 	fwrite(STDERR, "$failures check(s) failed\n");
 	exit(1);

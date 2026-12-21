@@ -18,7 +18,9 @@ The file name opens the file in Files, or on an iPhone in the Nextcloud app. A l
 
 **Identify Plant**, on JPEG and PNG pictures, sends the original file to [Pl@ntNet](https://plantnet.org) and shows the three most likely species. It needs your own [API key](https://my.plantnet.org), saved under **Settings**. Workflows like this one are listed in `workflows` in `js/script.js`: a name, the files it fits, and what to run.
 
-**Tabs** (server side only for now) reads bookmark exports, the `.html` files directly in `/keeporsweep/tabs`, and never changes them. You choose which folders in them hold tabs, by their path, so a later export with the same folder counts too. Every link directly in a chosen folder is remembered in `/keeporsweep/tabs/tabs.json` as undecided, kept or swept, and stays there when its export is gone. Only `http` and `https` links count. Routes: `GET /tabs`, `PUT /tabs/folders`, `PUT /tabs/state`.
+**Tabs** works through your tab links the way the app works through files. The **Files | Tabs** switch at the top goes between the two; Tabs has its own address, `/apps/keeporsweep/tabs`, so a reload stays there. It reads bookmark exports, the `.html` files directly in `/keeporsweep/tabs`, and never changes them. Under **Settings** each export is listed with its folders, by path, and the number of links in each; tick **These are tabs** on the folders that hold tabs, and their links join the pile at once. A later export with the same folder counts too. One random undecided link comes up at a time: its title, or the site name if it has none, the whole link, which opens the page in a new tab, and how many are left, for example "1,204 of 1,616 undecided". Keep and Sweep only mark the link kept or swept, Undo sets it back to undecided, and the same keys work as for files. Every link directly in a ticked folder is remembered in `/keeporsweep/tabs/tabs.json` as undecided, kept or swept, and stays there when its export is gone. Only `http` and `https` links count. With no export, no ticked folder or nothing left undecided, a short note says so.
+
+Routes for Tabs: `GET /tabs` (the page), `GET /tabs/links`, `PUT /tabs/folders`, `PUT /tabs/state`.
 
 **Keys:** → Space Enter to keep, ← Delete to sweep, Ctrl+Z to undo. While a player has focus, keys control the player.
 
@@ -37,7 +39,7 @@ docker compose exec -u www-data nextcloud php occ app:enable keeporsweep
 
 Open http://localhost:8091 and sign in as admin / admin.
 
-Tests: `node --test tests/`, and `php tests/bookmark-reader.php` and `php tests/tabs-store.php` for Tabs.
+Tests: `node --test tests/*.test.js`, and `php tests/bookmark-reader.php` and `php tests/tabs-store.php` for Tabs.
 
 ## License
 

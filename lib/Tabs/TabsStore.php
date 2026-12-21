@@ -80,6 +80,26 @@ class TabsStore {
 	}
 
 	/**
+	 * The links directly in chosen folders of these exports.
+	 *
+	 * @param list<array> $exports what BookmarkReader::read gave for each export
+	 * @return array<string, true> keyed by url
+	 */
+	public static function chosenUrls(array $state, array $exports): array {
+		$urls = [];
+		foreach ($exports as $folders) {
+			foreach ($folders as $folder) {
+				if (self::isChosen($state, $folder['path'])) {
+					foreach ($folder['links'] as $link) {
+						$urls[$link['href']] = true;
+					}
+				}
+			}
+		}
+		return $urls;
+	}
+
+	/**
 	 * Adds the links directly in chosen folders; never removes one.
 	 *
 	 * @param list<array> $exports what BookmarkReader::read gave for each export

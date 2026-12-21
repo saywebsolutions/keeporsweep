@@ -3,6 +3,12 @@
 \OCP\Util::addStyle('keeporsweep', 'style');
 ?>
 <div id="keeporsweep"
+	data-mode="<?php p($_['mode']); ?>"
+	data-files-page="<?php p($_['filesPage']); ?>"
+	data-tabs-page="<?php p($_['tabsPage']); ?>"
+	data-tabs-links="<?php p($_['tabsLinks']); ?>"
+	data-tabs-folders="<?php p($_['tabsFolders']); ?>"
+	data-tabs-state="<?php p($_['tabsState']); ?>"
 	data-files="<?php p($_['files']); ?>"
 	data-excluded="<?php p($_['excluded']); ?>"
 	data-folder="<?php p($_['folder']); ?>"
@@ -15,8 +21,12 @@
 	data-open="<?php p($_['open']); ?>"
 	data-iphone="<?php p($_['iphone']); ?>"
 	data-pdf="<?php p($_['pdf']); ?>">
+	<nav class="switch" aria-label="Keep or Sweep">
+		<a href="<?php p($_['filesPage']); ?>"<?php if ($_['mode'] === 'files') { ?> aria-current="page"<?php } ?>>Files</a>
+		<a href="<?php p($_['tabsPage']); ?>"<?php if ($_['mode'] === 'tabs') { ?> aria-current="page"<?php } ?>>Tabs</a>
+	</nav>
 	<div class="stack">
-		<p class="message" role="status">Loading your files…</p>
+		<p class="message" role="status"><?php p($_['mode'] === 'tabs' ? 'Loading your tabs…' : 'Loading your files…'); ?></p>
 	</div>
 	<p class="error" hidden><span class="error-text" role="alert"></span><button type="button" class="dismiss" aria-label="Dismiss">×</button></p>
 	<div class="actions">

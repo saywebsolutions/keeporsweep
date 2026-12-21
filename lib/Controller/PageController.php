@@ -27,10 +27,26 @@ class PageController extends Controller {
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function index(): TemplateResponse {
+		return $this->render('files');
+	}
+
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function tabs(): TemplateResponse {
+		return $this->render('tabs');
+	}
+
+	private function render(string $mode): TemplateResponse {
 		$dav = $this->urlGenerator->getWebroot() . '/remote.php/dav';
 		$user = rawurlencode((string)$this->userId);
 
 		$response = new TemplateResponse($this->appName, 'index', [
+			'mode' => $mode,
+			'filesPage' => $this->urlGenerator->linkToRoute('keeporsweep.page.index'),
+			'tabsPage' => $this->urlGenerator->linkToRoute('keeporsweep.page.tabs'),
+			'tabsLinks' => $this->urlGenerator->linkToRoute('keeporsweep.tabs.links'),
+			'tabsFolders' => $this->urlGenerator->linkToRoute('keeporsweep.tabs.folders'),
+			'tabsState' => $this->urlGenerator->linkToRoute('keeporsweep.tabs.state'),
 			'files' => $this->urlGenerator->linkToRoute('keeporsweep.api.files'),
 			'excluded' => $this->urlGenerator->linkToRoute('keeporsweep.api.exclude'),
 			'folder' => $this->urlGenerator->linkToRoute('keeporsweep.api.folder'),
