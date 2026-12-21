@@ -18,6 +18,8 @@ The file name opens the file in Files, or on an iPhone in the Nextcloud app. A l
 
 **Identify Plant**, on JPEG and PNG pictures, sends the original file to [Pl@ntNet](https://plantnet.org) and shows the three most likely species. It needs your own [API key](https://my.plantnet.org), saved under **Settings**. Workflows like this one are listed in `workflows` in `js/script.js`: a name, the files it fits, and what to run.
 
+**Tabs** (server side only for now) reads bookmark exports, the `.html` files directly in `/keeporsweep/tabs`, and never changes them. You choose which folders in them hold tabs, by their path, so a later export with the same folder counts too. Every link directly in a chosen folder is remembered in `/keeporsweep/tabs/tabs.json` as undecided, kept or swept, and stays there when its export is gone. Only `http` and `https` links count. Routes: `GET /tabs`, `PUT /tabs/folders`, `PUT /tabs/state`.
+
 **Keys:** → Space Enter to keep, ← Delete to sweep, Ctrl+Z to undo. While a player has focus, keys control the player.
 
 ## Install
@@ -34,6 +36,8 @@ docker compose exec -u www-data nextcloud php occ app:enable keeporsweep
 ```
 
 Open http://localhost:8091 and sign in as admin / admin.
+
+Tests: `node --test tests/`, and `php tests/bookmark-reader.php` and `php tests/tabs-store.php` for Tabs.
 
 ## License
 
