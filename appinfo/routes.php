@@ -11,7 +11,6 @@ return [
 		['name' => 'plant#saveKey', 'url' => '/plants/key', 'verb' => 'PUT'],
 		['name' => 'plant#identify', 'url' => '/plants/{id}', 'verb' => 'POST'],
 		['name' => 'tabs#links', 'url' => '/tabs/links', 'verb' => 'GET'],
-		['name' => 'tabs#folders', 'url' => '/tabs/folders', 'verb' => 'PUT'],
 		['name' => 'tabs#state', 'url' => '/tabs/state', 'verb' => 'PUT'],
 	],
 ];

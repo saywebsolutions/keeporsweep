@@ -49,7 +49,7 @@ function load(fetch) {
 	source = source.slice(0, end)
 		+ '\tglobalThis.__testing = { isWebLink, siteName, countText, tabLinks, tabCard, saveTabState, loadTabs, decideTab, skipTab, undoTab,'
 		+ ' setUp: (elements) => { ({ stack, message, error, sweepButton, skipButton, keepButton, undoButton } = elements); urls = elements.urls },'
-		+ ' toggleTabSettings, state: () => ({ tabPile, tabCurrent, tabDecisions, tabSettings }), saves: () => tabSaves }\n'
+		+ ' state: () => ({ tabPile, tabCurrent, tabDecisions }), saves: () => tabSaves }\n'
 		+ source.slice(end)
 	const context = {
 		document: {
@@ -84,7 +84,7 @@ function setUp(tabs) {
 		skipButton: fakeElement('button'),
 		keepButton: fakeElement('button'),
 		undoButton: fakeElement('button'),
-		urls: { tabsLinks: '/tabs/links', tabsState: '/tabs/state', tabsFolders: '/tabs/folders' },
+		urls: { tabsLinks: '/tabs/links', tabsState: '/tabs/state' },
 	}
 	tabs.setUp(elements)
 	return elements
@@ -95,7 +95,7 @@ function shown(tabs) {
 	return current && current.link.url
 }
 
-const EXPORTS = [{ name: 'bookmarks.html', folders: [{ path: ['Tabs'], count: 3, chosen: true }] }]
+const EXPORTS = ['bookmarks.html']
 
 test('a link without a title shows its site name, without www.', () => {
 	const { tabCard } = load()
@@ -134,7 +134,7 @@ test('the card has no site icon and an empty place for actions', () => {
 	assert.strictEqual(room.children.length, 0)
 })
 
-test('only http and https links in ticked folders can come up', () => {
+test('every http and https link can come up, and no other', () => {
 	const { isWebLink, tabLinks } = load()
 	assert.ok(isWebLink('https://example.com/'))
 	assert.ok(isWebLink('HTTP://example.com/'))
@@ -142,11 +142,12 @@ test('only http and https links in ticked folders can come up', () => {
 		assert.ok(!isWebLink(url), url)
 	}
 	const links = [
-		{ url: 'https://example.com/a', chosen: true },
-		{ url: 'javascript:alert(1)', chosen: true },
-		{ url: 'https://example.com/b', chosen: false },
+		{ url: 'https://example.com/a' },
+		{ url: 'javascript:alert(1)' },
+		{ url: 'ftp://example.com/file' },
+		{ url: 'http://example.org/b' },
 	]
-	assert.deepStrictEqual(tabLinks(links).map((link) => link.url), ['https://example.com/a'])
+	assert.deepStrictEqual(tabLinks(links).map((link) => link.url), ['https://example.com/a', 'http://example.org/b'])
 })
 
 test('the count says how many are undecided of how many', () => {
@@ -196,10 +197,10 @@ test('keep, sweep and undo save the state, count down and come back', async () =
 				json: async () => ({
 					exports: EXPORTS,
 					links: [
-						{ url: 'https://example.com/1', title: 'One', state: 'undecided', chosen: true },
-						{ url: 'https://example.com/2', title: 'Two', state: 'undecided', chosen: true },
-						{ url: 'https://example.com/3', title: 'Three', state: 'kept', chosen: true },
-						{ url: 'javascript:alert(1)', title: 'Script', state: 'undecided', chosen: true },
+						{ url: 'https://example.com/1', title: 'One', state: 'undecided'},
+						{ url: 'https://example.com/2', title: 'Two', state: 'undecided'},
+						{ url: 'https://example.com/3', title: 'Three', state: 'kept'},
+						{ url: 'javascript:alert(1)', title: 'Script', state: 'undecided'},
 					],
 				}),
 			}
@@ -249,52 +250,20 @@ test('keep, sweep and undo save the state, count down and come back', async () =
 test('the empty notes say what to do', async () => {
 	for (const [exports, note] of [
 		[[], /bookmark export in \/keeporsweep\/tabs/],
-		[[{ name: 'b.html', folders: [{ path: ['Tabs'], count: 1, chosen: false }] }], /Settings/],
+		[['b.html'], /^That’s all!$/],
 	]) {
 		const tabs = load(async () => ({ ok: true, json: async () => ({ exports, links: [] }) }))
 		const elements = setUp(tabs)
 		await tabs.loadTabs()
 		assert.strictEqual(elements.message.hidden, false)
 		assert.match(elements.message.textContent, note)
+		assert.doesNotMatch(elements.message.textContent, /Settings/)
 	}
 })
 
-test('a folder in two exports has one box, can be unticked, and Settings shows what is saved', async () => {
-	const saved = []
-	let exports = [
-		{ name: 'a.html', folders: [{ path: ['Tabs'], count: 1, chosen: true }] },
-		{ name: 'b.html', folders: [{ path: ['Tabs'], count: 2, chosen: true }] },
-	]
-	const tabs = load(async (url, options) => {
-		if (url === '/tabs/links') {
-			return { ok: true, json: async () => ({ exports, links: [] }) }
-		}
-		saved.push(JSON.parse(options.body))
-		exports = exports.map((one) => ({ ...one, folders: one.folders.map((folder) => ({ ...folder, chosen: false })) }))
-		return { ok: true }
-	})
-	setUp(tabs)
-	await tabs.loadTabs()
-	tabs.toggleTabSettings()
-	const card = tabs.state().tabSettings
-	const boxes = card.querySelectorAll('input')
-	assert.strictEqual(boxes.length, 1)
-	assert.strictEqual(boxes[0].checked, true)
-
-	boxes[0].checked = false
-	await boxes[0].listeners.change[0]()
-	assert.deepStrictEqual(saved, [{ folders: [] }])
-	const fresh = tabs.state().tabSettings
-	assert.notStrictEqual(fresh, card)
-	assert.strictEqual(card.replacedWith, fresh)
-	const again = fresh.querySelectorAll('input')
-	assert.strictEqual(again.length, 1)
-	assert.strictEqual(again[0].checked, false)
-	assert.strictEqual(again[0].focused, true)
-})
-
-// Three undecided links; every request but GET /tabs/links is recorded
-function skipSetUp(chosen = () => true) {
+// Three undecided links, those for which present() holds as if their export is there;
+// every request but GET /tabs/links is recorded
+function skipSetUp(present = () => true) {
 	const sent = []
 	const states = {}
 	const tabs = load(async (url, options) => {
@@ -303,9 +272,9 @@ function skipSetUp(chosen = () => true) {
 				ok: true,
 				json: async () => ({
 					exports: EXPORTS,
-					links: [1, 2, 3].map((n) => {
+					links: [1, 2, 3].filter((n) => present(n)).map((n) => {
 						const link = 'https://example.com/' + n
-						return { url: link, title: 'T' + n, state: states[link] || 'undecided', chosen: chosen(n) }
+						return { url: link, title: 'T' + n, state: states[link] || 'undecided' }
 					}),
 				}),
 			}
@@ -350,7 +319,7 @@ test('a skipped link does not come back in the same visit, after undos or a relo
 	tabs.decideTab('swept')
 	seen.push(shown(tabs))
 	await tabs.saves()
-	await tabs.loadTabs() // as after a folder change in Settings
+	await tabs.loadTabs() // as after a new export
 	assert.ok(!tabs.state().tabPile.some((link) => link.url === skipped))
 	seen.push(shown(tabs))
 	assert.ok(!seen.includes(skipped))
@@ -413,29 +382,28 @@ test('with only skipped links left the note says how many, and undo brings one b
 	assert.strictEqual(elements.message.hidden, true)
 })
 
-test('a skipped link outside the ticked folders is not counted as skipped', async () => {
-	let ticked = () => true
-	const { tabs, elements } = skipSetUp((n) => ticked(n))
+test('a skipped link whose export is gone is not counted as skipped', async () => {
+	let present = () => true
+	const { tabs, elements } = skipSetUp((n) => present(n))
 	await tabs.loadTabs()
 	const skipped = Number(shown(tabs).slice(-1))
 	tabs.skipTab()
-	ticked = (n) => n !== skipped
+	present = (n) => n !== skipped
 	await tabs.loadTabs()
 	tabs.decideTab('kept')
 	tabs.decideTab('kept')
 	assert.strictEqual(elements.message.textContent, 'That’s all!')
 })
 
-test('Skip is disabled with no link and hidden in Settings, like Sweep', async () => {
+test('Skip is disabled with no link, like Sweep and Keep', async () => {
 	const { tabs, elements } = skipSetUp(() => false)
 	await tabs.loadTabs()
 	assert.strictEqual(shown(tabs), null)
-	assert.strictEqual(elements.skipButton.disabled, true)
-	tabs.toggleTabSettings()
-	assert.strictEqual(elements.skipButton.hidden, true)
-	assert.strictEqual(elements.sweepButton.hidden, true)
-	tabs.skipTab()
-	assert.strictEqual(tabs.state().tabDecisions.length, 0)
-	tabs.toggleTabSettings()
 	assert.strictEqual(elements.skipButton.hidden, false)
+	assert.strictEqual(elements.skipButton.disabled, true)
+	assert.strictEqual(elements.sweepButton.disabled, true)
+	assert.strictEqual(elements.keepButton.disabled, true)
+	tabs.skipTab()
+	tabs.decideTab('kept')
+	assert.strictEqual(tabs.state().tabDecisions.length, 0)
 })

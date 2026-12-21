@@ -7,7 +7,6 @@
 	data-files-page="<?php p($_['filesPage']); ?>"
 	data-tabs-page="<?php p($_['tabsPage']); ?>"
 	data-tabs-links="<?php p($_['tabsLinks']); ?>"
-	data-tabs-folders="<?php p($_['tabsFolders']); ?>"
 	data-tabs-state="<?php p($_['tabsState']); ?>"
 	data-files="<?php p($_['files']); ?>"
 	data-excluded="<?php p($_['excluded']); ?>"
@@ -36,8 +35,8 @@
 		<a class="other" href="<?php p($_['filesPage']); ?>">Files</a>
 		<?php } else { ?>
 		<a class="other" href="<?php p($_['tabsPage']); ?>">Tabs</a>
-		<?php } ?>
 		<button type="button" class="settings" disabled>Settings</button>
+		<?php } ?>
 	</div>
 </div>
 <template id="keeporsweep-card">

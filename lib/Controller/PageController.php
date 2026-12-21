@@ -45,7 +45,6 @@ class PageController extends Controller {
 			'filesPage' => $this->urlGenerator->linkToRoute('keeporsweep.page.index'),
 			'tabsPage' => $this->urlGenerator->linkToRoute('keeporsweep.page.tabs'),
 			'tabsLinks' => $this->urlGenerator->linkToRoute('keeporsweep.tabs.links'),
-			'tabsFolders' => $this->urlGenerator->linkToRoute('keeporsweep.tabs.folders'),
 			'tabsState' => $this->urlGenerator->linkToRoute('keeporsweep.tabs.state'),
 			'files' => $this->urlGenerator->linkToRoute('keeporsweep.api.files'),
 			'excluded' => $this->urlGenerator->linkToRoute('keeporsweep.api.exclude'),
