@@ -500,7 +500,9 @@
 		padding-right: 0;
 	}
 
-	#keeporsweep { padding-left: 0; padding-right: 0; }
+	/* The card takes the height: rows end at the bottom edge, rows and card keep only the buttons' own gap. */
+	#keeporsweep { padding-left: 0; padding-right: 0; padding-bottom: 0; gap: 8px; }
+	#keeporsweep .error { margin: 0; }
 	#keeporsweep .stack { max-width: none; }
 	#keeporsweep .actions { align-self: stretch; }
 	#keeporsweep .actions button { flex: 1; min-width: 0; }
