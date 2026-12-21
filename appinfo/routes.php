@@ -6,6 +6,7 @@ return [
 		['name' => 'api#files', 'url' => '/files', 'verb' => 'GET'],
 		['name' => 'api#exclude', 'url' => '/excluded', 'verb' => 'PUT'],
 		['name' => 'api#folder', 'url' => '/folder', 'verb' => 'PUT'],
+		['name' => 'api#docx', 'url' => '/docx/{id}', 'verb' => 'GET'],
 		['name' => 'plant#saveKey', 'url' => '/plants/key', 'verb' => 'PUT'],
 		['name' => 'plant#identify', 'url' => '/plants/{id}', 'verb' => 'POST'],
 	],

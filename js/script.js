@@ -144,6 +144,24 @@
 		}
 	}
 
+	// The server reads the text out of the document
+	async function showDocx(view, file) {
+		const pre = element('pre', { tabIndex: 0 })
+		view.replaceChildren(pre)
+		try {
+			const response = await fetch(urls.docx.replace(/0$/, file.id), {
+				headers: { requesttoken: document.head.dataset.requesttoken },
+			})
+			if (!response.ok) {
+				throw new Error(response.status)
+			}
+			const { text, cut } = await response.json()
+			pre.textContent = text === '' ? '(Empty document)' : text + (cut ? '\n\n(First 64 KB shown)' : '')
+		} catch (e) {
+			showPicture(view, file)
+		}
+	}
+
 	function showFolder(view, folder) {
 		const list = element('ul', { tabIndex: 0 })
 		const heading = (text) => list.append(element('li', { className: 'heading', textContent: text }))
@@ -386,6 +404,7 @@
 		if (file.mime.startsWith('audio/')) return showAudio
 		if (file.mime === 'image/svg+xml') return showSvg
 		if (file.mime === 'application/pdf' && urls.pdf) return showPdf
+		if (file.mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return showDocx
 		if (TEXT_TYPES.test(file.mime)) return showText
 		return showPicture
 	}
