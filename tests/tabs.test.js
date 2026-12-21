@@ -53,6 +53,9 @@ function adopt(parent, items) {
 	for (const item of items) if (typeof item === 'object') item.parent = parent
 }
 
+// What a ResizeObserver would call when the card's size changes
+const resizeCallbacks = []
+
 // Loads js/script.js without starting the app and hands back its Tabs functions
 function load(fetch) {
 	let source = fs.readFileSync(path.join(__dirname, '..', 'js', 'script.js'), 'utf8')
@@ -77,6 +80,8 @@ function load(fetch) {
 		console,
 		fetch,
 		setTimeout() {},
+		ResizeObserver: class { constructor(callback) { resizeCallbacks.push(callback) } observe() {} },
+		getComputedStyle: () => ({ rowGap: '16px' }),
 	}
 	context.globalThis = context
 	vm.createContext(context)
@@ -531,6 +536,28 @@ test('an image that fails to load is removed, and an image from elsewhere is nev
 		await settle()
 		assert.deepStrictEqual(tags(bodyOf(other.tabs)), ['H2.title', 'A.link'], thumb)
 	}
+})
+
+test('the image is left out when the text leaves it too little room, and comes back when there is', async () => {
+	const { tabs } = previewSetUp([{ url: 'https://example.com/', title: 'A', state: 'undecided' }],
+		answerWith({ name: 'B', description: 'C', thumb: 'https://cloud.example/core/preview/1' }))
+	await tabs.loadTabs()
+	await settle()
+	const body = bodyOf(tabs)
+	const [image, title, description, link] = body.children
+	title.offsetHeight = 109
+	description.offsetHeight = 60
+	link.offsetHeight = 40
+	resizeCallbacks.length = 0
+	image.onload()
+	assert.strictEqual(resizeCallbacks.length, 1)
+	// 109 + 60 + 40 of text and three gaps of 16 leave 300 - 257 = 43 px, under 48
+	body.clientHeight = 300
+	resizeCallbacks[0]()
+	assert.strictEqual(image.hidden, true)
+	body.clientHeight = 400
+	resizeCallbacks[0]()
+	assert.strictEqual(image.hidden, false)
 })
 
 test('title and description are plain text, never HTML', async () => {
