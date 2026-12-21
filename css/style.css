@@ -299,6 +299,25 @@
 	overflow-wrap: anywhere;
 }
 
+/* The page's own image: whole, and never pushing the title and link out of view */
+#keeporsweep .tab .thumb {
+	width: 100%;
+	min-height: 0;
+	max-height: 35%;
+	object-fit: contain;
+}
+
+#keeporsweep .tab .description {
+	margin: 0;
+	color: var(--color-text-maxcontrast);
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	line-clamp: 3;
+	overflow: hidden;
+}
+
 #keeporsweep .tab .link {
 	color: var(--color-primary-element);
 	overflow-wrap: anywhere;

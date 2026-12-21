@@ -15,13 +15,20 @@ function fakeElement(tag) {
 		attributes: {},
 		listeners: {},
 		classes: new Set(),
-		append(...items) { this.children.push(...items) },
-		prepend(...items) { this.children.unshift(...items) },
+		append(...items) { adopt(this, items); this.children.push(...items) },
+		prepend(...items) { adopt(this, items); this.children.unshift(...items) },
+		after(item) {
+			adopt(this.parent, [item])
+			this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, item)
+		},
 		addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener) },
 		setAttribute(name, value) { this.attributes[name] = String(value) },
 		blur() {},
 		dataset: {},
-		remove() { this.removed = true },
+		remove() {
+			this.removed = true
+			if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1)
+		},
 		replaceWith(other) { this.replacedWith = other },
 		focus() { this.focused = true },
 		querySelector() { return null },
@@ -42,6 +49,10 @@ function fakeElement(tag) {
 	return element
 }
 
+function adopt(parent, items) {
+	for (const item of items) if (typeof item === 'object') item.parent = parent
+}
+
 // Loads js/script.js without starting the app and hands back its Tabs functions
 function load(fetch) {
 	let source = fs.readFileSync(path.join(__dirname, '..', 'js', 'script.js'), 'utf8')
@@ -59,6 +70,10 @@ function load(fetch) {
 			head: { dataset: { requesttoken: 't' } },
 		},
 		URL,
+		URLSearchParams,
+		AbortSignal,
+		location: { href: 'https://cloud.example/apps/keeporsweep/tabs', origin: 'https://cloud.example' },
+		OC: { linkToOCS: (service, version) => 'https://cloud.example/ocs/v' + version + '.php/' + service + '/' },
 		console,
 		fetch,
 		setTimeout() {},
@@ -406,4 +421,183 @@ test('Skip is disabled with no link, like Sweep and Keep', async () => {
 	tabs.skipTab()
 	tabs.decideTab('kept')
 	assert.strictEqual(tabs.state().tabDecisions.length, 0)
+})
+
+/* Previews */
+
+const RESOLVE = 'https://cloud.example/ocs/v2.php/references/resolve'
+const settle = () => new Promise((resolve) => setImmediate(resolve))
+
+// Links 1..count, as given; previews answered by answer(url, request), or held until released by hand
+function previewSetUp(links, answer) {
+	const requests = []
+	const tabs = load(async (url, options) => {
+		if (url === '/tabs/links') {
+			return { ok: true, json: async () => ({ exports: EXPORTS, links }) }
+		}
+		if (url.startsWith(RESOLVE + '?')) {
+			const reference = new URL(url).searchParams.get('reference')
+			const request = { url, reference, options }
+			requests.push(request)
+			return answer(reference, request)
+		}
+		throw new Error('unexpected request ' + url)
+	})
+	return { tabs, requests, elements: setUp(tabs) }
+}
+
+function answerWith(richObject) {
+	return (reference) => ({
+		ok: true,
+		json: async () => ({ ocs: { data: { references: { [reference]: richObject === undefined ? null : { richObjectType: 'open-graph', richObject } } } } }),
+	})
+}
+
+const bodyOf = (tabs) => tabs.state().tabCurrent.card.children[0]
+const tags = (body) => body.children.map((child) => child.tagName + (child.className ? '.' + child.className : ''))
+
+test('a full preview shows image, title and description above the link', async () => {
+	const url = 'https://example.com/a?x=1&y=2'
+	const thumb = '/index.php/core/references/preview/abc'
+	const { tabs, requests } = previewSetUp([{ url, title: '', state: 'undecided' }],
+		answerWith({ name: 'Page title', description: 'About the page', thumb, link: url }))
+	await tabs.loadTabs()
+	const body = bodyOf(tabs)
+	assert.deepStrictEqual(tags(body), ['H2.title', 'A.link'], 'title and link come at once')
+	assert.strictEqual(body.children[0].textContent, 'example.com')
+	await settle()
+	assert.deepStrictEqual(tags(body), ['IMG.thumb', 'H2.title', 'P.description', 'A.link'])
+	assert.strictEqual(body.children[0].attributes.src, thumb)
+	assert.strictEqual(body.children[1].textContent, 'Page title')
+	assert.strictEqual(body.children[2].textContent, 'About the page')
+	assert.strictEqual(body.children[3].attributes.href, url)
+	assert.strictEqual(body.children[3].target, '_blank')
+	assert.strictEqual(body.children[3].rel, 'noopener noreferrer')
+	assert.strictEqual(requests.length, 1)
+	assert.strictEqual(requests[0].reference, url)
+	assert.strictEqual(new URL(requests[0].url).searchParams.get('format'), 'json')
+	assert.strictEqual(requests[0].options.headers['OCS-APIRequest'], 'true')
+	assert.strictEqual(requests[0].options.headers.requesttoken, 't')
+	assert.ok(requests[0].options.signal, 'it times out')
+})
+
+test('a link with its own title keeps it; without a name the site name stays', async () => {
+	for (const [title, preview, shownTitle] of [
+		['Mine', { name: 'Theirs', description: '' }, 'Mine'],
+		['', { name: '', description: 'Only this' }, 'example.com'],
+	]) {
+		const { tabs } = previewSetUp([{ url: 'https://example.com/', title, state: 'undecided' }], answerWith(preview))
+		await tabs.loadTabs()
+		await settle()
+		const body = bodyOf(tabs)
+		assert.strictEqual(body.children[0].textContent, shownTitle)
+		assert.ok(!tags(body).includes('IMG.thumb'), 'no image, no element')
+	}
+})
+
+test('no preview, an error or a failed request leaves the card as it was, with no error', async () => {
+	for (const answer of [
+		answerWith(undefined),
+		(reference) => ({ ok: true, json: async () => ({ ocs: { data: { references: { [reference]: { richObjectType: 'open-graph' } } } } }) }),
+		() => ({ ok: true, json: async () => ({}) }),
+		() => ({ ok: false, status: 500, json: async () => ({}) }),
+		() => ({ ok: true, json: async () => { throw new SyntaxError('not JSON') } }),
+		() => { throw new TypeError('network') },
+	]) {
+		const { tabs, elements } = previewSetUp([{ url: 'https://example.com/', title: '', state: 'undecided' }], answer)
+		await tabs.loadTabs()
+		await settle()
+		const body = bodyOf(tabs)
+		assert.deepStrictEqual(tags(body), ['H2.title', 'A.link'])
+		assert.strictEqual(body.children[0].textContent, 'example.com')
+		assert.strictEqual(elements.error.hidden, true)
+	}
+})
+
+test('an image that fails to load is removed, and an image from elsewhere is never used', async () => {
+	const { tabs } = previewSetUp([{ url: 'https://example.com/', title: 'A', state: 'undecided' }],
+		answerWith({ name: 'B', thumb: 'https://cloud.example/core/preview/1' }))
+	await tabs.loadTabs()
+	await settle()
+	const body = bodyOf(tabs)
+	const image = body.children[0]
+	assert.strictEqual(image.tagName, 'IMG')
+	image.onerror()
+	assert.deepStrictEqual(tags(body), ['H2.title', 'A.link'])
+
+	for (const thumb of ['https://evil.example/x.png', '//evil.example/x.png', 'javascript:alert(1)']) {
+		const other = previewSetUp([{ url: 'https://example.com/', title: 'A', state: 'undecided' }], answerWith({ thumb }))
+		await other.tabs.loadTabs()
+		await settle()
+		assert.deepStrictEqual(tags(bodyOf(other.tabs)), ['H2.title', 'A.link'], thumb)
+	}
+})
+
+test('title and description are plain text, never HTML', async () => {
+	const name = '<b>bold</b> &amp; <img src=x onerror=alert(1)>'
+	const description = '<script>alert(1)</script> &lt;'
+	const { tabs } = previewSetUp([{ url: 'https://example.com/', title: '', state: 'undecided' }], answerWith({ name, description }))
+	await tabs.loadTabs()
+	await settle()
+	const body = bodyOf(tabs)
+	assert.strictEqual(body.children[0].textContent, name)
+	assert.strictEqual(body.children[1].textContent, description)
+	assert.strictEqual(body.children[0].children.length, 0)
+	assert.strictEqual(body.children[1].children.length, 0)
+})
+
+test('ten quick skips ask once per card shown plus one ahead, each link once, and late answers are dropped', async () => {
+	const links = Array.from({ length: 20 }, (_, i) => ({ url: 'https://example.com/' + i, title: '', state: 'undecided' }))
+	const held = []
+	const { tabs, requests } = previewSetUp(links, (reference, request) => new Promise((resolve) => {
+		held.push(() => resolve(answerWith({ name: 'Name of ' + reference, description: 'D' })(reference)))
+	}))
+	await tabs.loadTabs()
+	assert.strictEqual(requests.length, 2, 'the card shown and the next one')
+	assert.strictEqual(requests[1].reference, tabs.state().tabPile[tabs.state().tabPile.length - 1].url)
+	const cards = [tabs.state().tabCurrent]
+	for (let i = 0; i < 10; i++) {
+		tabs.skipTab()
+		cards.push(tabs.state().tabCurrent)
+	}
+	assert.strictEqual(requests.length, 12, 'eleven cards shown, one ahead')
+	assert.strictEqual(new Set(requests.map((request) => request.reference)).size, 12)
+	held.forEach((release) => release())
+	await settle()
+	for (const card of cards.slice(0, -1)) {
+		assert.deepStrictEqual(tags(card.card.children[0]), ['H2.title', 'A.link'], 'a late answer is dropped')
+		assert.strictEqual(card.card.children[0].children[0].textContent, 'example.com')
+	}
+	const last = cards[cards.length - 1]
+	assert.strictEqual(last.card.children[0].children[0].textContent, 'Name of ' + last.link.url)
+
+	// Undo brings a card back without asking again, and fills it from what came
+	tabs.undoTab()
+	await settle()
+	assert.strictEqual(requests.length, 12)
+	const back = tabs.state().tabCurrent
+	assert.strictEqual(back.card.children[0].children[0].textContent, 'Name of ' + back.link.url)
+})
+
+test('keep and sweep do not wait for a preview and never send one to /tabs/state', async () => {
+	const saved = []
+	const tabs = load(async (url, options) => {
+		if (url === '/tabs/links') {
+			return { ok: true, json: async () => ({ exports: EXPORTS, links: [1, 2, 3].map((n) => ({ url: 'https://example.com/' + n, title: '', state: 'undecided' })) }) }
+		}
+		if (url.startsWith(RESOLVE)) {
+			return new Promise(() => {}) // never answers
+		}
+		saved.push(JSON.parse(options.body))
+		return { ok: true }
+	})
+	setUp(tabs)
+	await tabs.loadTabs()
+	const first = shown(tabs)
+	tabs.decideTab('kept')
+	const second = shown(tabs)
+	assert.notStrictEqual(second, first)
+	tabs.decideTab('swept')
+	await tabs.saves()
+	assert.deepStrictEqual(saved, [{ url: first, state: 'kept' }, { url: second, state: 'swept' }])
 })

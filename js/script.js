@@ -1038,6 +1038,7 @@
 	let tabSaves = Promise.resolve() // settles when every save so far is done
 	let tabSkipped = new Set() // URLs skipped in this visit, never saved
 	let tabSkippedCount = 0 // undecided links among them
+	const tabPreviews = new Map() // URL → promise of its preview, or of null; this visit only, never saved
 
 	function isWebLink(url) {
 		try {
@@ -1074,6 +1075,67 @@
 		return card
 	}
 
+	// Nextcloud's own link preview: { name, description, thumb } or null
+	function tabPreview(url) {
+		if (!tabPreviews.has(url)) {
+			tabPreviews.set(url, fetchTabPreview(url).catch(() => null))
+		}
+		return tabPreviews.get(url)
+	}
+
+	async function fetchTabPreview(url) {
+		const address = OC.linkToOCS('references/resolve', 2).replace(/\/$/, '')
+			+ '?' + new URLSearchParams({ reference: url, format: 'json' })
+		const response = await fetch(address, {
+			headers: { 'OCS-APIRequest': 'true', requesttoken: document.head.dataset.requesttoken },
+			signal: AbortSignal.timeout(8000),
+		})
+		if (!response.ok) {
+			throw new Error(response.status)
+		}
+		const reference = (await response.json()).ocs.data.references[url]
+		return (reference && reference.richObject) || null
+	}
+
+	function text(value) {
+		return typeof value === 'string' ? value.trim() : ''
+	}
+
+	// Only an image Nextcloud itself serves
+	function ownImage(address) {
+		try {
+			return new URL(address, location.href).origin === location.origin
+		} catch (e) {
+			return false
+		}
+	}
+
+	// Adds the preview to the card once it comes, if the card is still the one shown
+	function showTabPreview(current) {
+		tabPreview(current.link.url).then((preview) => {
+			if (!preview || tabCurrent !== current) {
+				return
+			}
+			const body = current.card.children[0]
+			const title = body.children[0]
+			const name = text(preview.name)
+			if (!current.link.title && name) {
+				title.textContent = name
+			}
+			const description = text(preview.description)
+			if (description) {
+				title.after(element('p', { className: 'description', textContent: description }))
+			}
+			const thumb = preview.thumb
+			if (typeof thumb === 'string' && thumb && ownImage(thumb)) {
+				const image = element('img', { className: 'thumb', alt: '', draggable: false })
+				image.onerror = () => image.remove()
+				image.setAttribute('src', thumb)
+				body.prepend(image)
+			}
+		})
+	}
+
 	function noTabsNote() {
 		return 'Put a bookmark export in /keeporsweep/tabs to start.'
 	}
@@ -1105,6 +1167,10 @@
 		tabCurrent = link ? { link, card: tabCard(link, tabPile.length + 1 + tabSkippedCount, tabTotal) } : null
 		if (tabCurrent) {
 			stack.prepend(tabCurrent.card)
+			showTabPreview(tabCurrent)
+		}
+		if (tabPile.length) {
+			tabPreview(tabPile[tabPile.length - 1].url) // one ahead, never more
 		}
 		message.textContent = !tabExports.length
 			? noTabsNote()
