@@ -138,6 +138,11 @@ check(throws(static fn () => TabsStore::setState($state, 'https://example.com/b 
 $one = TabsStore::setState($state, 'https://example.com/B', 'kept');
 check(urls($one)['https://example.com/B'] === 'kept' && urls($one)['https://example.com/b'] === 'swept', 'setState changes only that link');
 
+// has: only a remembered link, matched exactly, as for the preview routes
+check(TabsStore::has($state, 'https://example.com/b'), 'a remembered link is known');
+check(!TabsStore::has($state, 'https://example.com/b ') && !TabsStore::has($state, 'https://example.com/unknown'), 'any other link is not');
+check(!TabsStore::has(TabsStore::parse(null), 'https://example.com/b'), 'nothing is known without tabs.json');
+
 // With the reader and the fixture: every http and https link once, wherever it is, and no other
 $fixture = (new BookmarkReader())->read(file_get_contents(__DIR__ . '/fixtures/bookmarks.html'));
 [$fromFile, ] = TabsStore::merge($empty, [$fixture]);

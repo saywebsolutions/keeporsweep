@@ -12,5 +12,7 @@ return [
 		['name' => 'plant#identify', 'url' => '/plants/{id}', 'verb' => 'POST'],
 		['name' => 'tabs#links', 'url' => '/tabs/links', 'verb' => 'GET'],
 		['name' => 'tabs#state', 'url' => '/tabs/state', 'verb' => 'PUT'],
+		['name' => 'tabs#preview', 'url' => '/tabs/preview', 'verb' => 'GET'],
+		['name' => 'tabs#previewImage', 'url' => '/tabs/preview/image', 'verb' => 'GET'],
 	],
 ];

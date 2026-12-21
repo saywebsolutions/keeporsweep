@@ -1075,7 +1075,7 @@
 		return card
 	}
 
-	// Nextcloud's own link preview: { name, description, thumb } or null
+	// The page's own preview, read by the server: { title, description, image } or null
 	function tabPreview(url) {
 		if (!tabPreviews.has(url)) {
 			tabPreviews.set(url, fetchTabPreview(url).catch(() => null))
@@ -1084,30 +1084,18 @@
 	}
 
 	async function fetchTabPreview(url) {
-		const address = OC.linkToOCS('references/resolve', 2).replace(/\/$/, '')
-			+ '?' + new URLSearchParams({ reference: url, format: 'json' })
-		const response = await fetch(address, {
-			headers: { 'OCS-APIRequest': 'true', requesttoken: document.head.dataset.requesttoken },
-			signal: AbortSignal.timeout(8000),
+		const response = await fetch(urls.tabsPreview + '?' + new URLSearchParams({ url }), {
+			headers: { requesttoken: document.head.dataset.requesttoken },
+			signal: AbortSignal.timeout(10000),
 		})
 		if (!response.ok) {
 			throw new Error(response.status)
 		}
-		const reference = (await response.json()).ocs.data.references[url]
-		return (reference && reference.richObject) || null
+		return await response.json()
 	}
 
 	function text(value) {
 		return typeof value === 'string' ? value.trim() : ''
-	}
-
-	// Only an image Nextcloud itself serves
-	function ownImage(address) {
-		try {
-			return new URL(address, location.href).origin === location.origin
-		} catch (e) {
-			return false
-		}
 	}
 
 	// Below this height a preview image tells nothing, so it is left out
@@ -1131,20 +1119,19 @@
 			}
 			const body = current.card.children[0]
 			const title = body.children[0]
-			const name = text(preview.name)
-			if (!current.link.title && name) {
+			const name = text(preview.title)
+			if (!current.link.title && name && name !== current.link.url) {
 				title.textContent = name
 			}
 			const description = text(preview.description)
 			if (description) {
 				title.after(element('p', { className: 'description', textContent: description }))
 			}
-			const thumb = preview.thumb
-			if (typeof thumb === 'string' && thumb && ownImage(thumb)) {
+			if (preview.image === true) {
 				const image = element('img', { className: 'thumb', alt: '', draggable: false })
 				image.onerror = () => image.remove()
 				image.onload = () => new ResizeObserver(() => fitTabImage(body, image)).observe(body)
-				image.setAttribute('src', thumb)
+				image.setAttribute('src', urls.tabsPreviewImage + '?' + new URLSearchParams({ url: current.link.url }))
 				body.prepend(image)
 			}
 		})
