@@ -11,30 +11,6 @@
 	gap: 16px;
 }
 
-/* Files | Tabs */
-
-#keeporsweep .switch {
-	display: flex;
-	border-radius: var(--border-radius-large);
-	background: var(--color-main-background);
-	overflow: hidden;
-}
-
-#keeporsweep .switch a {
-	min-width: 96px;
-	padding: 10px 16px;
-	text-align: center;
-	color: var(--color-main-text);
-}
-
-#keeporsweep .switch a:hover { background: var(--color-background-hover); }
-
-#keeporsweep .switch a[aria-current] {
-	font-weight: bold;
-	color: var(--color-primary-element-text);
-	background: var(--color-primary-element);
-}
-
 #keeporsweep .stack {
 	position: relative;
 	flex: 1;
@@ -445,22 +421,44 @@
 
 #keeporsweep .skip,
 #keeporsweep .undo,
+#keeporsweep .other,
 #keeporsweep .settings {
 	color: var(--color-main-text);
 	background: var(--color-main-background);
 }
 
-#keeporsweep .settings {
+/* Settings and the link to the other part, Files or Tabs */
+#keeporsweep .more {
 	position: absolute;
 	right: 24px;
 	bottom: 24px;
+	display: flex;
+	gap: 16px;
+}
+
+#keeporsweep .settings {
 	min-height: 44px;
 	margin: 0;
 	border: 0;
 }
 
+#keeporsweep .other {
+	box-sizing: border-box;
+	min-height: 44px;
+	margin: 0;
+	border: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 16px;
+	border-radius: var(--border-radius-large);
+	font-weight: bold;
+}
+
+#keeporsweep .other:hover { background: var(--color-background-hover); }
+
 /* Phones and tablets, where Nextcloud switches to its mobile layout: edge to edge.
-   No room beside the actions there, so Settings goes below them. */
+   No room beside the actions there, so Settings and the link to Files or Tabs go below them. */
 @media (max-width: 1024px) {
 	#content.app-keeporsweep {
 		width: 100%;
@@ -474,11 +472,13 @@
 	#keeporsweep .stack { max-width: none; }
 	#keeporsweep .actions { align-self: stretch; }
 	#keeporsweep .actions button { flex: 1; min-width: 0; }
-	#keeporsweep .settings { position: static; align-self: stretch; }
+	#keeporsweep .more { position: static; align-self: stretch; }
+	#keeporsweep .more > * { flex: 1; min-width: 0; }
 }
 
 @media (max-width: 500px) {
 	#keeporsweep .actions { gap: 6px; }
+	#keeporsweep .more { gap: 6px; }
 	#keeporsweep .actions button { padding: 0 4px; }
 }
 

@@ -21,10 +21,6 @@
 	data-open="<?php p($_['open']); ?>"
 	data-iphone="<?php p($_['iphone']); ?>"
 	data-pdf="<?php p($_['pdf']); ?>">
-	<nav class="switch" aria-label="Keep or Sweep">
-		<a href="<?php p($_['filesPage']); ?>"<?php if ($_['mode'] === 'files') { ?> aria-current="page"<?php } ?>>Files</a>
-		<a href="<?php p($_['tabsPage']); ?>"<?php if ($_['mode'] === 'tabs') { ?> aria-current="page"<?php } ?>>Tabs</a>
-	</nav>
 	<div class="stack">
 		<p class="message" role="status"><?php p($_['mode'] === 'tabs' ? 'Loading your tabs…' : 'Loading your files…'); ?></p>
 	</div>
@@ -35,7 +31,14 @@
 		<button type="button" class="keep" title="Right arrow, Space or Enter" disabled>Keep</button>
 		<button type="button" class="undo" title="Ctrl+Z" disabled>Undo</button>
 	</div>
-	<button type="button" class="settings" disabled>Settings</button>
+	<div class="more">
+		<?php if ($_['mode'] === 'tabs') { ?>
+		<a class="other" href="<?php p($_['filesPage']); ?>">Files</a>
+		<?php } else { ?>
+		<a class="other" href="<?php p($_['tabsPage']); ?>">Tabs</a>
+		<?php } ?>
+		<button type="button" class="settings" disabled>Settings</button>
+	</div>
 </div>
 <template id="keeporsweep-card">
 	<article class="card" inert>
