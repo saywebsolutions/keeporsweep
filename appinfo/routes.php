@@ -9,5 +9,8 @@ return [
 		['name' => 'api#docx', 'url' => '/docx/{id}', 'verb' => 'GET'],
 		['name' => 'plant#saveKey', 'url' => '/plants/key', 'verb' => 'PUT'],
 		['name' => 'plant#identify', 'url' => '/plants/{id}', 'verb' => 'POST'],
+		['name' => 'tabs#index', 'url' => '/tabs', 'verb' => 'GET'],
+		['name' => 'tabs#folders', 'url' => '/tabs/folders', 'verb' => 'PUT'],
+		['name' => 'tabs#state', 'url' => '/tabs/state', 'verb' => 'PUT'],
 	],
 ];
