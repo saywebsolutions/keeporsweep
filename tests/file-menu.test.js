@@ -73,7 +73,7 @@ function fakeElement(tag) {
 }
 
 // Starts js/script.js on a fake page with the given files and chosen folder
-async function startApp({ files, folder = '', subfolders = false, excluded = [], moveStatus = 201 }) {
+async function startApp({ files, folder = '', subfolders = false, excluded = [], moveStatus = 201, deleteStatus = 204 }) {
 	const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'script.js'), 'utf8')
 	const app = fakeElement('div')
 	app.dataset = {
@@ -92,6 +92,7 @@ async function startApp({ files, folder = '', subfolders = false, excluded = [],
 	const requests = []
 	const page = { address: '' }
 	let picked = null
+	const server = { deleteStatus }
 	const context = {
 		document: {
 			readyState: 'loading',
@@ -125,6 +126,9 @@ async function startApp({ files, folder = '', subfolders = false, excluded = [],
 					throw new TypeError('Failed to fetch')
 				}
 				return { ok: moveStatus < 300, status: moveStatus, text: async () => '' }
+			}
+			if (options.method === 'DELETE') {
+				return { ok: server.deleteStatus < 300, status: server.deleteStatus, text: async () => '' }
 			}
 			return { ok: true, status: 201, json: async () => ({}), text: async () => '' }
 		},
@@ -179,7 +183,7 @@ async function startApp({ files, folder = '', subfolders = false, excluded = [],
 		for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
 	}
 	const button = (name) => app.querySelector('.' + name)
-	return { app, currentPath, nameLink, menu, key, pointerdown, moveTo, runTimers, requests, settle, button }
+	return { app, currentPath, nameLink, menu, key, pointerdown, moveTo, runTimers, requests, settle, button, server }
 }
 
 function pile() {
@@ -277,7 +281,12 @@ for (const [what, options, destination] of [
 		assert.strictEqual(button('undo').textContent, 'Undo')
 		assert.strictEqual(button('undo').disabled, true)
 		if (destination) {
-			assert.notStrictEqual(app.querySelector('.error').textContent, '', 'the problem should be shown')
+			const error = app.querySelector('.error')
+			assert.notStrictEqual(error.querySelector('.error-text').textContent, '', 'the problem should be shown')
+			assert.strictEqual(error.hidden, false)
+			error.querySelector('.dismiss').click()
+			assert.strictEqual(error.hidden, true, 'the × should hide the problem')
+			assert.strictEqual(error.querySelector('.error-text').textContent, '')
 		}
 	})
 }
@@ -316,4 +325,38 @@ test('after a long press brings up the menu and a tap outside closes it, a mouse
 	link.dispatch('pointerdown', { pointerType: 'mouse' })
 	assert.strictEqual(link.dispatch('click', { pointerType: 'mouse' }), true,
 		'the click should open the file, but it was blocked')
+})
+
+test('a failed sweep shows its message with a ×, which hides it; the next error shows again, a success clears it', async () => {
+	const files = [...pile(), { id: 3, path: '/Docs/c.bin', mime: 'application/octet-stream', size: 10, mtime: 0 }]
+	const { app, currentPath, button, settle, server } = await startApp({ files, deleteStatus: 500 })
+	const error = app.querySelector('.error')
+	const text = error.querySelector('.error-text')
+	const dismiss = error.querySelector('.dismiss')
+	const page = fs.readFileSync(path.join(__dirname, '..', 'templates', 'index.php'), 'utf8')
+	assert.match(page, /<p class="error" hidden><span class="error-text" role="alert"><\/span><button type="button" class="dismiss" aria-label="Dismiss">×<\/button><\/p>/,
+		'the error line starts hidden; only its text is the alert, so "Dismiss" is not read with it')
+
+	const first = currentPath()
+	button('sweep').click()
+	await settle()
+	assert.strictEqual(text.textContent, 'Could not sweep ' + first + '. It is still in your files.')
+	assert.strictEqual(error.hidden, false)
+	const shown = currentPath()
+	dismiss.click()
+	assert.strictEqual(error.hidden, true)
+	assert.strictEqual(text.textContent, '')
+	assert.strictEqual(currentPath(), shown, 'the × should not keep or sweep the open file')
+
+	const second = currentPath()
+	button('sweep').click()
+	await settle()
+	assert.strictEqual(text.textContent, 'Could not sweep ' + second + '. It is still in your files.')
+	assert.strictEqual(error.hidden, false, 'a new error should show again after a dismissed one')
+
+	server.deleteStatus = 204
+	button('sweep').click()
+	await settle()
+	assert.strictEqual(text.textContent, '')
+	assert.strictEqual(error.hidden, true, 'a later success should clear the message')
 })

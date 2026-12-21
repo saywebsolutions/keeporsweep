@@ -17,7 +17,7 @@
 	<div class="stack">
 		<p class="message" role="status">Loading your files…</p>
 	</div>
-	<p class="error" role="alert"></p>
+	<p class="error" hidden><span class="error-text" role="alert"></span><button type="button" class="dismiss" aria-label="Dismiss">×</button></p>
 	<div class="actions">
 		<button type="button" class="sweep" title="Left arrow or Delete" disabled>Sweep</button>
 		<button type="button" class="keep" title="Right arrow, Space or Enter" disabled>Keep</button>
