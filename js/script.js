@@ -33,6 +33,12 @@
 		return Object.assign(document.createElement(tag), properties)
 	}
 
+	// The error line holds the text and its × button; clearing the text must not remove the button
+	function showError(text) {
+		error.querySelector('.error-text').textContent = text
+		error.hidden = !text
+	}
+
 	function davUrl(file) {
 		return urls.dav + file.path.split('/').map(encodeURIComponent).join('/')
 	}
@@ -217,12 +223,12 @@
 					throw new Error(response.status)
 				}
 				excluded = folders
-				error.textContent = ''
+				showError('')
 				gather()
 				setAside()
 				next()
 			} catch (e) {
-				error.textContent = 'Could not save the excluded folders.'
+				showError('Could not save the excluded folders.')
 				button.disabled = false
 			}
 		})
@@ -250,12 +256,12 @@
 			}
 			chosen = folder
 			subfolders = withSubfolders
-			error.textContent = ''
+			showError('')
 			gather()
 			setAside()
 			next()
 		} catch (e) {
-			error.textContent = 'Could not save the chosen folder.'
+			showError('Could not save the chosen folder.')
 			control.disabled = false
 		}
 	}
@@ -365,10 +371,10 @@
 					throw new Error(response.status)
 				}
 				hasPlantKey = true
-				error.textContent = ''
+				showError('')
 				form.replaceWith(plantKeyForm())
 			} catch (e) {
-				error.textContent = 'Could not save the Pl@ntNet API key.'
+				showError('Could not save the Pl@ntNet API key.')
 			}
 		})
 		return form
@@ -547,7 +553,7 @@
 	function pickFolder(file) {
 		const dialogs = window.OC && window.OC.dialogs
 		if (!dialogs || !dialogs.filepicker) {
-			error.textContent = 'Could not open the folder picker.'
+			showError('Could not open the folder picker.')
 			return
 		}
 		const parent = file.path.slice(0, file.path.lastIndexOf('/'))
@@ -577,19 +583,19 @@
 				},
 			})
 			if (response.status === 412) {
-				error.textContent = 'There is already a file called ' + path.slice(path.lastIndexOf('/') + 1)
-					+ ' in ' + (path.slice(0, path.lastIndexOf('/')) || '/') + '. Nothing was moved.'
+				showError('There is already a file called ' + path.slice(path.lastIndexOf('/') + 1)
+					+ ' in ' + (path.slice(0, path.lastIndexOf('/')) || '/') + '. Nothing was moved.')
 				return
 			}
 			if (!response.ok) {
 				throw new Error(response.status)
 			}
 		} catch (e) {
-			error.textContent = 'Could not move ' + file.path + '.'
+			showError('Could not move ' + file.path + '.')
 			return
 		}
 		file.path = path
-		error.textContent = ''
+		showError('')
 		if (current && current.file === file) {
 			if (isExcluded(path)) {
 				// Into an excluded folder it leaves the pile, with nothing to undo
@@ -687,7 +693,7 @@
 			return
 		}
 		const file = [...known].find((one) => one.path === path && !isExcluded(path))
-		error.textContent = file ? '' : 'Could not find ' + path + ' among the files you can sweep.'
+		showError(file ? '' : 'Could not find ' + path + ' among the files you can sweep.')
 		if (file) {
 			const atFolder = current && current.file.folder
 			gather()
@@ -776,10 +782,10 @@
 				folder: true, path, id: folder.id, size: folder.size, children,
 				permissions: folder.permissions,
 			})
-			error.textContent = ''
+			showError('')
 			next()
 		} catch (e) {
-			error.textContent = 'Could not open ' + (path || 'your folders') + '.'
+			showError('Could not open ' + (path || 'your folders') + '.')
 		}
 	}
 
@@ -849,12 +855,12 @@
 			if (!response.ok && response.status !== 404) {
 				throw new Error(response.status)
 			}
-			error.textContent = ''
+			showError('')
 			gone.forEach((one) => known.delete(one))
 			file.gone = gone
 			return true
 		} catch (e) {
-			error.textContent = 'Could not sweep ' + file.path + '. It is still in your files.'
+			showError('Could not sweep ' + file.path + '. It is still in your files.')
 			return false
 		}
 	}
@@ -937,7 +943,7 @@
 			if (await deleted) {
 				await restore(file)
 			}
-			error.textContent = ''
+			showError('')
 			gather()
 			files = pile || files
 			setAside()
@@ -945,7 +951,7 @@
 			next()
 			current.card.classList.add('back-' + choice)
 		} catch (e) {
-			error.textContent = 'Could not bring back ' + file.path + '. Look for it in Deleted files.'
+			showError('Could not bring back ' + file.path + '. Look for it in Deleted files.')
 			decisions.push(decision)
 		}
 		undoing = false
@@ -1007,6 +1013,11 @@
 		sweepButton.addEventListener('click', sweep)
 		keepButton.addEventListener('click', keep)
 		undoButton.addEventListener('click', undo)
+		const dismissButton = error.querySelector('.dismiss')
+		dismissButton.addEventListener('click', () => {
+			showError('')
+			dismissButton.blur() // back to the page, so the arrow keys work again
+		})
 		settingsButton.addEventListener('click', () => goTo(''))
 		document.addEventListener('keydown', onKey)
 		document.addEventListener('pointerdown', (event) => {
