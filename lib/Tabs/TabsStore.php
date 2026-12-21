@@ -93,6 +93,16 @@ class TabsStore {
 		return [$state, $changed];
 	}
 
+	/** Whether the url is remembered, exactly as stored */
+	public static function has(array $state, string $url): bool {
+		foreach ($state['links'] as $link) {
+			if ($link['url'] === $url) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * @throws \InvalidArgumentException for a state other than undecided, kept or swept
 	 * @throws \OutOfBoundsException for a url that is not remembered

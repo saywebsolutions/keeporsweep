@@ -8,6 +8,8 @@
 	data-tabs-page="<?php p($_['tabsPage']); ?>"
 	data-tabs-links="<?php p($_['tabsLinks']); ?>"
 	data-tabs-state="<?php p($_['tabsState']); ?>"
+	data-tabs-preview="<?php p($_['tabsPreview']); ?>"
+	data-tabs-preview-image="<?php p($_['tabsPreviewImage']); ?>"
 	data-files="<?php p($_['files']); ?>"
 	data-excluded="<?php p($_['excluded']); ?>"
 	data-folder="<?php p($_['folder']); ?>"

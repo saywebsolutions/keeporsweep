@@ -76,7 +76,6 @@ function load(fetch) {
 		URLSearchParams,
 		AbortSignal,
 		location: { href: 'https://cloud.example/apps/keeporsweep/tabs', origin: 'https://cloud.example' },
-		OC: { linkToOCS: (service, version) => 'https://cloud.example/ocs/v' + version + '.php/' + service + '/' },
 		console,
 		fetch,
 		setTimeout() {},
@@ -104,7 +103,7 @@ function setUp(tabs) {
 		skipButton: fakeElement('button'),
 		keepButton: fakeElement('button'),
 		undoButton: fakeElement('button'),
-		urls: { tabsLinks: '/tabs/links', tabsState: '/tabs/state' },
+		urls: { tabsLinks: '/tabs/links', tabsState: '/tabs/state', tabsPreview: '/tabs/preview', tabsPreviewImage: '/tabs/preview/image' },
 	}
 	tabs.setUp(elements)
 	return elements
@@ -430,7 +429,7 @@ test('Skip is disabled with no link, like Sweep and Keep', async () => {
 
 /* Previews */
 
-const RESOLVE = 'https://cloud.example/ocs/v2.php/references/resolve'
+const PREVIEW = '/tabs/preview'
 const settle = () => new Promise((resolve) => setImmediate(resolve))
 
 // Links 1..count, as given; previews answered by answer(url, request), or held until released by hand
@@ -440,8 +439,8 @@ function previewSetUp(links, answer) {
 		if (url === '/tabs/links') {
 			return { ok: true, json: async () => ({ exports: EXPORTS, links }) }
 		}
-		if (url.startsWith(RESOLVE + '?')) {
-			const reference = new URL(url).searchParams.get('reference')
+		if (url.startsWith(PREVIEW + '?')) {
+			const reference = new URLSearchParams(url.slice(PREVIEW.length + 1)).get('url')
 			const request = { url, reference, options }
 			requests.push(request)
 			return answer(reference, request)
@@ -451,28 +450,26 @@ function previewSetUp(links, answer) {
 	return { tabs, requests, elements: setUp(tabs) }
 }
 
-function answerWith(richObject) {
-	return (reference) => ({
-		ok: true,
-		json: async () => ({ ocs: { data: { references: { [reference]: richObject === undefined ? null : { richObjectType: 'open-graph', richObject } } } } }),
-	})
+function answerWith(preview) {
+	return () => ({ ok: true, json: async () => ({ title: '', description: '', image: false, ...preview }) })
 }
+
+const imageOf = (url) => '/tabs/preview/image?' + new URLSearchParams({ url })
 
 const bodyOf = (tabs) => tabs.state().tabCurrent.card.children[0]
 const tags = (body) => body.children.map((child) => child.tagName + (child.className ? '.' + child.className : ''))
 
 test('a full preview shows image, title and description above the link', async () => {
 	const url = 'https://example.com/a?x=1&y=2'
-	const thumb = '/index.php/core/references/preview/abc'
 	const { tabs, requests } = previewSetUp([{ url, title: '', state: 'undecided' }],
-		answerWith({ name: 'Page title', description: 'About the page', thumb, link: url }))
+		answerWith({ title: 'Page title', description: 'About the page', image: true }))
 	await tabs.loadTabs()
 	const body = bodyOf(tabs)
 	assert.deepStrictEqual(tags(body), ['H2.title', 'A.link'], 'title and link come at once')
 	assert.strictEqual(body.children[0].textContent, 'example.com')
 	await settle()
 	assert.deepStrictEqual(tags(body), ['IMG.thumb', 'H2.title', 'P.description', 'A.link'])
-	assert.strictEqual(body.children[0].attributes.src, thumb)
+	assert.strictEqual(body.children[0].attributes.src, imageOf(url))
 	assert.strictEqual(body.children[1].textContent, 'Page title')
 	assert.strictEqual(body.children[2].textContent, 'About the page')
 	assert.strictEqual(body.children[3].attributes.href, url)
@@ -480,16 +477,15 @@ test('a full preview shows image, title and description above the link', async (
 	assert.strictEqual(body.children[3].rel, 'noopener noreferrer')
 	assert.strictEqual(requests.length, 1)
 	assert.strictEqual(requests[0].reference, url)
-	assert.strictEqual(new URL(requests[0].url).searchParams.get('format'), 'json')
-	assert.strictEqual(requests[0].options.headers['OCS-APIRequest'], 'true')
 	assert.strictEqual(requests[0].options.headers.requesttoken, 't')
 	assert.ok(requests[0].options.signal, 'it times out')
 })
 
-test('a link with its own title keeps it; without a name the site name stays', async () => {
+test('a link with its own title keeps it; without a page title, or one equal to the link, the site name stays', async () => {
 	for (const [title, preview, shownTitle] of [
-		['Mine', { name: 'Theirs', description: '' }, 'Mine'],
-		['', { name: '', description: 'Only this' }, 'example.com'],
+		['Mine', { title: 'Theirs', description: '' }, 'Mine'],
+		['', { title: '', description: 'Only this' }, 'example.com'],
+		['', { title: 'https://example.com/', description: 'Only this' }, 'example.com'],
 	]) {
 		const { tabs } = previewSetUp([{ url: 'https://example.com/', title, state: 'undecided' }], answerWith(preview))
 		await tabs.loadTabs()
@@ -502,9 +498,11 @@ test('a link with its own title keeps it; without a name the site name stays', a
 
 test('no preview, an error or a failed request leaves the card as it was, with no error', async () => {
 	for (const answer of [
-		answerWith(undefined),
-		(reference) => ({ ok: true, json: async () => ({ ocs: { data: { references: { [reference]: { richObjectType: 'open-graph' } } } } }) }),
+		answerWith({}),
+		() => ({ ok: true, json: async () => null }),
 		() => ({ ok: true, json: async () => ({}) }),
+		() => ({ ok: true, json: async () => ({ image: 'https://evil.example/x.png' }) }),
+		() => ({ ok: false, status: 404, json: async () => ({}) }),
 		() => ({ ok: false, status: 500, json: async () => ({}) }),
 		() => ({ ok: true, json: async () => { throw new SyntaxError('not JSON') } }),
 		() => { throw new TypeError('network') },
@@ -519,28 +517,22 @@ test('no preview, an error or a failed request leaves the card as it was, with n
 	}
 })
 
-test('an image that fails to load is removed, and an image from elsewhere is never used', async () => {
+test('an image that fails to load is removed', async () => {
 	const { tabs } = previewSetUp([{ url: 'https://example.com/', title: 'A', state: 'undecided' }],
-		answerWith({ name: 'B', thumb: 'https://cloud.example/core/preview/1' }))
+		answerWith({ title: 'B', image: true }))
 	await tabs.loadTabs()
 	await settle()
 	const body = bodyOf(tabs)
 	const image = body.children[0]
 	assert.strictEqual(image.tagName, 'IMG')
+	assert.strictEqual(image.attributes.src, imageOf('https://example.com/'))
 	image.onerror()
 	assert.deepStrictEqual(tags(body), ['H2.title', 'A.link'])
-
-	for (const thumb of ['https://evil.example/x.png', '//evil.example/x.png', 'javascript:alert(1)']) {
-		const other = previewSetUp([{ url: 'https://example.com/', title: 'A', state: 'undecided' }], answerWith({ thumb }))
-		await other.tabs.loadTabs()
-		await settle()
-		assert.deepStrictEqual(tags(bodyOf(other.tabs)), ['H2.title', 'A.link'], thumb)
-	}
 })
 
 test('the image is left out when the text leaves it too little room, and comes back when there is', async () => {
 	const { tabs } = previewSetUp([{ url: 'https://example.com/', title: 'A', state: 'undecided' }],
-		answerWith({ name: 'B', description: 'C', thumb: 'https://cloud.example/core/preview/1' }))
+		answerWith({ title: 'B', description: 'C', image: true }))
 	await tabs.loadTabs()
 	await settle()
 	const body = bodyOf(tabs)
@@ -563,7 +555,7 @@ test('the image is left out when the text leaves it too little room, and comes b
 test('title and description are plain text, never HTML', async () => {
 	const name = '<b>bold</b> &amp; <img src=x onerror=alert(1)>'
 	const description = '<script>alert(1)</script> &lt;'
-	const { tabs } = previewSetUp([{ url: 'https://example.com/', title: '', state: 'undecided' }], answerWith({ name, description }))
+	const { tabs } = previewSetUp([{ url: 'https://example.com/', title: '', state: 'undecided' }], answerWith({ title: name, description }))
 	await tabs.loadTabs()
 	await settle()
 	const body = bodyOf(tabs)
@@ -577,7 +569,7 @@ test('ten quick skips ask once per card shown plus one ahead, each link once, an
 	const links = Array.from({ length: 20 }, (_, i) => ({ url: 'https://example.com/' + i, title: '', state: 'undecided' }))
 	const held = []
 	const { tabs, requests } = previewSetUp(links, (reference, request) => new Promise((resolve) => {
-		held.push(() => resolve(answerWith({ name: 'Name of ' + reference, description: 'D' })(reference)))
+		held.push(() => resolve(answerWith({ title: 'Name of ' + reference, description: 'D' })(reference)))
 	}))
 	await tabs.loadTabs()
 	assert.strictEqual(requests.length, 2, 'the card shown and the next one')
@@ -612,7 +604,7 @@ test('keep and sweep do not wait for a preview and never send one to /tabs/state
 		if (url === '/tabs/links') {
 			return { ok: true, json: async () => ({ exports: EXPORTS, links: [1, 2, 3].map((n) => ({ url: 'https://example.com/' + n, title: '', state: 'undecided' })) }) }
 		}
-		if (url.startsWith(RESOLVE)) {
+		if (url.startsWith(PREVIEW + '?')) {
 			return new Promise(() => {}) // never answers
 		}
 		saved.push(JSON.parse(options.body))
