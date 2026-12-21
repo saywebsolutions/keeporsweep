@@ -11,10 +11,13 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Previews of tab links, read from the page itself. Nextcloud's client refuses local and private addresses.
- * Every answer, an empty one too, is cached for a day, so a page is fetched at most once a day.
+ * A page that answered is cached for a day, an empty preview too, so it is fetched at most once a day.
+ * A failed fetch (no answer, a timeout, an error or a status outside 2xx) is cached for 10 minutes only,
+ * as sites often refuse many quick requests and answer again a little later.
  */
 class LinkPreviews {
-	private const TTL = 86400;
+	private const READ_TTL = 86400;
+	private const FAILED_TTL = 600;
 	private const PAGE_BYTES = 1024 * 1024;
 	private const IMAGE_BYTES = 5 * 1024 * 1024;
 	private const PAGE_TYPES = ['text/html', 'application/xhtml+xml'];
@@ -42,6 +45,7 @@ class LinkPreviews {
 			return $cached;
 		}
 		$preview = self::EMPTY;
+		$ttl = self::READ_TTL;
 		try {
 			$page = $this->fetch($url, self::PAGE_TYPES, self::PAGE_BYTES, false);
 			if ($page !== null) {
@@ -49,8 +53,9 @@ class LinkPreviews {
 			}
 		} catch (\Throwable $e) {
 			$this->logger->debug('Could not read the page for a tab preview', ['exception' => $e]);
+			$ttl = self::FAILED_TTL;
 		}
-		$this->cache->set($key, $preview, self::TTL);
+		$this->cache->set($key, $preview, $ttl);
 		return $preview;
 	}
 
@@ -67,7 +72,8 @@ class LinkPreviews {
 	/**
 	 * @param list<string> $types the content types accepted
 	 * @param bool $whole give up on a body over $limit rather than read its start
-	 * @return ?array{type: string, bytes: string}
+	 * @return ?array{type: string, bytes: string} null when the answer is not usable
+	 * @throws \RuntimeException on a status outside 2xx, so a refused page counts as a failed fetch
 	 */
 	private function fetch(string $url, array $types, int $limit, bool $whole): ?array {
 		if (!preg_match('~^https?://~i', $url)) {
@@ -82,7 +88,10 @@ class LinkPreviews {
 		try {
 			$status = $response->getStatusCode();
 			$type = strtolower(trim(explode(';', $response->getHeader('Content-Type'))[0]));
-			if ($status < 200 || $status >= 300 || !in_array($type, $types, true)) {
+			if ($status < 200 || $status >= 300) {
+				throw new \RuntimeException('Status ' . $status);
+			}
+			if (!in_array($type, $types, true)) {
 				return null;
 			}
 			$bytes = self::read($body, $limit + 1);

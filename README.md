@@ -39,7 +39,7 @@ docker compose exec -u www-data nextcloud php occ app:enable keeporsweep
 
 Open http://localhost:8091 and sign in as admin / admin.
 
-Tests: `node --test tests/*.test.js`, and `php tests/bookmark-reader.php`, `php tests/tabs-store.php` and `php tests/page-reader.php` for Tabs.
+Tests: `node --test tests/*.test.js`, and `php tests/bookmark-reader.php`, `php tests/tabs-store.php`, `php tests/page-reader.php` and `php tests/link-previews.php` for Tabs.
 
 ## License
 
