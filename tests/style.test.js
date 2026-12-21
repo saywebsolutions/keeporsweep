@@ -52,15 +52,50 @@ test('the card stack has no width limit on phones and tablets', () => {
 	assert.match(rule(css, '#keeporsweep .stack'), /max-width: 960px;/)
 })
 
-test('the actions share the full width and Settings goes below them', () => {
+test('the actions share the full width and Settings and the Files or Tabs link share the row below them', () => {
 	assert.match(rule(mobile, '#keeporsweep .actions'), /align-self: stretch;/)
 	const buttons = rule(mobile, '#keeporsweep .actions button')
 	assert.match(buttons, /flex: 1;/)
 	assert.match(buttons, /min-width: 0;/)
-	const settings = rule(mobile, '#keeporsweep .settings')
-	assert.match(settings, /position: static;/)
-	assert.match(settings, /align-self: stretch;/)
+	const more = rule(mobile, '#keeporsweep .more')
+	assert.match(more, /position: static;/)
+	assert.match(more, /align-self: stretch;/)
+	const shared = rule(mobile, '#keeporsweep .more > *')
+	assert.match(shared, /flex: 1;/)
+	assert.match(shared, /min-width: 0;/)
 	assert.doesNotMatch(css, /max-width: 1000px/)
+})
+
+test('on wide screens Settings and the link sit together at the bottom right', () => {
+	const more = rule(css, '#keeporsweep .more')
+	assert.match(more, /position: absolute;/)
+	assert.match(more, /right: 24px;/)
+	assert.match(more, /bottom: 24px;/)
+	assert.match(more, /display: flex;/)
+	const own = css.slice(css.indexOf('#keeporsweep .more {')) // past the shared colour rule
+	assert.doesNotMatch(rule(own, '#keeporsweep .settings'), /position:/)
+	assert.doesNotMatch(rule(own, '#keeporsweep .other'), /position:/)
+})
+
+test('the Files or Tabs link looks like Settings, not like a primary action', () => {
+	const look = rule(css, '#keeporsweep .skip,\n#keeporsweep .undo,\n#keeporsweep .other,\n#keeporsweep .settings')
+	assert.match(look, /color: var\(--color-main-text\);/)
+	assert.match(look, /background: var\(--color-main-background\);/)
+	const own = css.slice(css.indexOf('#keeporsweep .more {')) // past the shared colour rule
+	for (const selector of ['#keeporsweep .settings', '#keeporsweep .other']) {
+		assert.match(rule(own, selector), /min-height: 44px;/)
+		assert.match(rule(own, selector), /border: 0;/)
+	}
+	assert.doesNotMatch(rule(css, '#keeporsweep .other'), /primary|#c00/)
+})
+
+test('there is no Files | Tabs switch above the card', () => {
+	assert.doesNotMatch(css, /\.switch/)
+	const template = fs.readFileSync(path.join(__dirname, '..', 'templates', 'index.php'), 'utf8')
+	assert.doesNotMatch(template, /<nav|class="switch"/)
+	assert.ok(template.indexOf('<div class="stack">') < template.indexOf('<div class="more">'))
+	assert.match(template, /<a class="other" href="<\?php p\(\$_\['tabsPage'\]\); \?>">Tabs<\/a>/)
+	assert.match(template, /<a class="other" href="<\?php p\(\$_\['filesPage'\]\); \?>">Files<\/a>/)
 })
 
 test('the frame is only touched inside the phone and tablet query', () => {
@@ -78,5 +113,9 @@ test('four action buttons share one row at 375 px, at least 44 px tall', () => {
 	const gap = Number(rule(narrow, '#keeporsweep .actions').match(/gap: (\d+)px;/)[1])
 	assert.ok((375 - 3 * gap) / 4 >= 80, 'each button keeps room for its label')
 	assert.match(rule(css, '#keeporsweep .actions button'), /min-height: 44px;/)
-	assert.match(rule(css, '#keeporsweep .skip,\n#keeporsweep .undo,\n#keeporsweep .settings'), /background: var\(--color-main-background\);/)
+})
+
+test('Settings and the link share one row at 375 px', () => {
+	const narrow = mediaBlock('(max-width: 500px)')
+	assert.strictEqual(rule(narrow, '#keeporsweep .more'), rule(narrow, '#keeporsweep .actions'))
 })
