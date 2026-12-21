@@ -31,6 +31,7 @@
 	<p class="error" hidden><span class="error-text" role="alert"></span><button type="button" class="dismiss" aria-label="Dismiss">×</button></p>
 	<div class="actions">
 		<button type="button" class="sweep" title="Left arrow or Delete" disabled>Sweep</button>
+		<button type="button" class="skip" title="Down arrow" hidden disabled>Skip</button>
 		<button type="button" class="keep" title="Right arrow, Space or Enter" disabled>Keep</button>
 		<button type="button" class="undo" title="Ctrl+Z" disabled>Undo</button>
 	</div>
