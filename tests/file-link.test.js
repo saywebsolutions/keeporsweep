@@ -189,43 +189,36 @@ test('a long press brings up the menu and does not also open the file; a short t
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'
 
-test('on iPhone a tap on the file name goes to the Nextcloud app by script after a timer, not as a followed link', () => {
+test('on iPhone a tap on the file name is a plain link to the Nextcloud app', () => {
 	const { showPath, runTimers, context } = loadShowPath(IPHONE)
 	const address = 'nextcloud://open-file?user=alice&link=' + encodeURIComponent(ORIGIN + '/index.php/f/') + '1234'
 	const link = nameLink(showPath, { id: 1234, path: '/Photos/Trip & Co #1/ü 50%.jpg', mime: 'image/jpeg' })
 	assert.strictEqual(link.href, address)
 	const before = context.location.href
-	assert.strictEqual(link.dispatch('click'), false, 'the link must not be followed by the tap itself')
-	assert.strictEqual(context.location.href, before, 'the page must not leave inside the tap handler')
+	assert.strictEqual(link.dispatch('click'), true, 'the tap must follow the link')
 	runTimers()
-	assert.strictEqual(context.location.href, address)
+	assert.strictEqual(context.location.href, before, 'no script must go to the app')
 })
 
-test('on iPhone Open in the menu goes to the Nextcloud app once, after a timer', () => {
+test('on iPhone Open in the menu follows the link', () => {
 	const { showPath, runTimers, context, app } = loadShowPath(IPHONE)
-	const address = 'nextcloud://open-file?user=alice&link=' + encodeURIComponent(ORIGIN + '/index.php/f/') + '1234'
 	const link = nameLink(showPath, { id: 1234, path: '/Photos/a.jpg', mime: 'image/jpeg' })
 	const before = context.location.href
 	link.dispatch('contextmenu', { clientX: 10, clientY: 20 })
 	app.children[0].children[0].dispatch('click')
-	assert.strictEqual(link.clicked, false, 'the link must not be followed by Open itself')
-	assert.strictEqual(context.location.href, before)
-	assert.strictEqual(context.timers.filter(Boolean).length, 1, 'one navigation only')
+	assert.strictEqual(link.clicked, true)
 	runTimers()
-	assert.strictEqual(context.location.href, address)
+	assert.strictEqual(context.location.href, before)
 })
 
-test('on iPhone a long press then the click that follows it does not go to the Nextcloud app', () => {
-	const { showPath, runTimers, context, app } = loadShowPath(IPHONE)
+test('on iPhone a long press brings up the menu and the click after it is prevented', () => {
+	const { showPath, runTimers, app } = loadShowPath(IPHONE)
 	const link = nameLink(showPath, { id: 1234, path: '/Photos/a.jpg', mime: 'image/jpeg' })
-	const before = context.location.href
 	link.dispatch('touchstart', { touches: [{ clientX: 10, clientY: 20 }] })
 	runTimers()
 	assert.strictEqual(app.children[0].className, 'menu')
 	assert.strictEqual(link.dispatch('touchend'), false)
 	assert.strictEqual(link.dispatch('click'), false)
-	runTimers()
-	assert.strictEqual(context.location.href, before)
 })
 
 test('on desktop a click on the file name is not stopped and does not navigate by script', () => {
