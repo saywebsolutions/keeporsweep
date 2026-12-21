@@ -11,6 +11,30 @@
 	gap: 16px;
 }
 
+/* Files | Tabs */
+
+#keeporsweep .switch {
+	display: flex;
+	border-radius: var(--border-radius-large);
+	background: var(--color-main-background);
+	overflow: hidden;
+}
+
+#keeporsweep .switch a {
+	min-width: 96px;
+	padding: 10px 16px;
+	text-align: center;
+	color: var(--color-main-text);
+}
+
+#keeporsweep .switch a:hover { background: var(--color-background-hover); }
+
+#keeporsweep .switch a[aria-current] {
+	font-weight: bold;
+	color: var(--color-primary-element-text);
+	background: var(--color-primary-element);
+}
+
 #keeporsweep .stack {
 	position: relative;
 	flex: 1;
@@ -255,6 +279,41 @@
 	-webkit-user-select: none;
 	user-select: none;
 }
+
+/* A tab link: its title, the whole link, however long, and how many are left */
+#keeporsweep .tab {
+	gap: 16px;
+	padding: 24px 16px;
+	overflow-y: auto;
+}
+
+#keeporsweep .tab-body {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 16px;
+}
+
+#keeporsweep .tab .title {
+	margin: 0;
+	font-size: 28px;
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+
+#keeporsweep .tab .link {
+	color: var(--color-primary-element);
+	overflow-wrap: anywhere;
+}
+
+#keeporsweep .tab .count {
+	margin: 0;
+	color: var(--color-text-maxcontrast);
+}
+
+/* Kept for actions on a kept link, as Identify Plant on a picture */
+#keeporsweep .tab-actions { min-height: 32px; }
 
 /* The menu on a file's name */
 

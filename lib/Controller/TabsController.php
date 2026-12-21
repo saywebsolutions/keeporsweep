@@ -35,9 +35,10 @@ class TabsController extends Controller {
 
 	/**
 	 * The exports with their folders, and every remembered link, after merging in the chosen folders.
+	 * A link is chosen when it is directly in a chosen folder of an export there now.
 	 */
 	#[NoAdminRequired]
-	public function index(): DataResponse {
+	public function links(): DataResponse {
 		$dir = $this->dir();
 		try {
 			$state = $this->load($dir);
@@ -70,7 +71,9 @@ class TabsController extends Controller {
 				], $folders),
 			];
 		}
-		return new DataResponse(['exports' => $answer, 'links' => $state['links']]);
+		$chosen = TabsStore::chosenUrls($state, array_values($exports));
+		$links = array_map(static fn (array $link): array => $link + ['chosen' => isset($chosen[$link['url']])], $state['links']);
+		return new DataResponse(['exports' => $answer, 'links' => $links]);
 	}
 
 	/**

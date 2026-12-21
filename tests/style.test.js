@@ -67,3 +67,8 @@ test('the frame is only touched inside the phone and tablet query', () => {
 	const outside = css.replace(mobile, '')
 	assert.doesNotMatch(outside, /#content/)
 })
+
+test('a tab link and its title wrap anywhere, so nothing scrolls sideways', () => {
+	assert.match(rule(css, '#keeporsweep .tab .link'), /overflow-wrap: anywhere;/)
+	assert.match(rule(css, '#keeporsweep .tab .title'), /overflow-wrap: anywhere;/)
+})
