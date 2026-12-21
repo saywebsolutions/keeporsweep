@@ -130,3 +130,14 @@ test('Settings and the link share one row at 375 px', () => {
 	const narrow = mediaBlock('(max-width: 500px)')
 	assert.strictEqual(rule(narrow, '#keeporsweep .more'), rule(narrow, '#keeporsweep .actions'))
 })
+
+test('the preview image fits whole without taking the card, the description stops after three lines', () => {
+	const thumb = rule(css, '#keeporsweep .tab .thumb')
+	assert.match(thumb, /object-fit: contain;/)
+	assert.match(thumb, /max-height: 35%;/)
+	assert.match(thumb, /min-height: 0;/)
+	const description = rule(css, '#keeporsweep .tab .description')
+	assert.match(description, /color: var\(--color-text-maxcontrast\);/)
+	assert.match(description, /-webkit-line-clamp: 3;/)
+	assert.match(description, /overflow: hidden;/)
+})
