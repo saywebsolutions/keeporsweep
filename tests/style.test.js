@@ -30,12 +30,22 @@ function rule(text, selector) {
 
 const mobile = mediaBlock('(max-width: 1024px)')
 
-test('the app has no side padding on phones and tablets, top and bottom stay', () => {
+test('the app has no side or bottom padding on phones and tablets, the top stays', () => {
 	const own = rule(mobile, '#keeporsweep')
 	assert.match(own, /padding-left: 0;/)
 	assert.match(own, /padding-right: 0;/)
-	assert.doesNotMatch(own, /padding(-top|-bottom)?:/)
+	assert.match(own, /padding-bottom: 0;/)
+	assert.doesNotMatch(own, /padding(-top)?:/)
 	assert.match(rule(css, '#keeporsweep'), /padding: 24px;/)
+})
+
+test('on phones and tablets the card, the error and both rows are 8 px apart, wide screens keep 16 px', () => {
+	assert.match(rule(mobile, '#keeporsweep'), /gap: 8px;/)
+	assert.match(rule(css, '#keeporsweep'), /gap: 16px;/)
+	assert.match(rule(mobile, '#keeporsweep .error'), /margin: 0;/)
+	assert.doesNotMatch(rule(mobile, '#keeporsweep .error'), /padding/)
+	const narrow = mediaBlock('(max-width: 500px)')
+	assert.doesNotMatch(narrow, /#keeporsweep\s*\{/)
 })
 
 test("Nextcloud's frame loses its side margin and padding only on this app's page", () => {
