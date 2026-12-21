@@ -1110,6 +1110,19 @@
 		}
 	}
 
+	// Below this height a preview image tells nothing, so it is left out
+	const minTabImage = 48
+
+	// Leaves the image out when the text leaves it too little room, and brings it back when there is
+	function fitTabImage(body, image) {
+		const gap = parseFloat(getComputedStyle(body).rowGap) || 0
+		let room = body.clientHeight
+		for (const child of body.children) {
+			room -= gap + (child === image ? 0 : child.offsetHeight)
+		}
+		image.hidden = room + gap < minTabImage
+	}
+
 	// Adds the preview to the card once it comes, if the card is still the one shown
 	function showTabPreview(current) {
 		tabPreview(current.link.url).then((preview) => {
@@ -1130,6 +1143,7 @@
 			if (typeof thumb === 'string' && thumb && ownImage(thumb)) {
 				const image = element('img', { className: 'thumb', alt: '', draggable: false })
 				image.onerror = () => image.remove()
+				image.onload = () => new ResizeObserver(() => fitTabImage(body, image)).observe(body)
 				image.setAttribute('src', thumb)
 				body.prepend(image)
 			}
