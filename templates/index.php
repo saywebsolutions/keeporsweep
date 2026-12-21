@@ -6,6 +6,7 @@
 	data-files="<?php p($_['files']); ?>"
 	data-excluded="<?php p($_['excluded']); ?>"
 	data-folder="<?php p($_['folder']); ?>"
+	data-docx="<?php p($_['docx']); ?>"
 	data-plants="<?php p($_['plants']); ?>"
 	data-plant-key="<?php p($_['plantKey']); ?>"
 	data-dav="<?php p($_['dav']); ?>"
