@@ -1030,15 +1030,14 @@
 
 	/* Tabs: links from bookmark exports, one at a time. Kept apart from the files, and from the address. */
 
-	let tabExports = [] // as GET /tabs/links gave them
-	let tabPile = [] // undecided links in ticked folders, next one last
-	let tabTotal = 0 // links in ticked folders
+	let tabExports = [] // names of the exports, as GET /tabs/links gave them
+	let tabPile = [] // undecided links, next one last
+	let tabTotal = 0 // links that can come up
 	let tabCurrent = null // { link, card }
-	let tabSettings = null // the settings card, while it is open
 	let tabDecisions = [] // { link, state }, latest last
 	let tabSaves = Promise.resolve() // settles when every save so far is done
 	let tabSkipped = new Set() // URLs skipped in this visit, never saved
-	let tabSkippedCount = 0 // undecided links in ticked folders among them
+	let tabSkippedCount = 0 // undecided links among them
 
 	function isWebLink(url) {
 		try {
@@ -1056,9 +1055,9 @@
 		return undecided.toLocaleString() + ' of ' + total.toLocaleString() + ' undecided'
 	}
 
-	// The links that can come up: in ticked folders, and only web addresses
+	// The links that can come up: only web addresses
 	function tabLinks(links) {
-		return links.filter((link) => link.chosen && isWebLink(link.url))
+		return links.filter((link) => isWebLink(link.url))
 	}
 
 	function tabCard(link, undecided, total) {
@@ -1075,84 +1074,8 @@
 		return card
 	}
 
-	function tabsSettingsCard(exports) {
-		const card = element('article', { className: 'card' })
-		const view = element('div', { className: 'view' })
-		const list = element('ul')
-		// One box per folder path: the server ticks a path for every export that has it
-		const boxes = new Map() // path key → { box, path, name }
-		for (const one of exports) {
-			list.append(element('li', { className: 'heading', textContent: one.name }))
-			for (const folder of one.folders) {
-				const key = JSON.stringify(folder.path)
-				const first = boxes.get(key)
-				let label
-				if (first) {
-					label = element('span', { className: 'of', textContent: 'Ticked with ' + first.name })
-				} else {
-					const box = element('input', { type: 'checkbox', checked: folder.chosen })
-					box.dataset.path = key
-					boxes.set(key, { box, path: folder.path, name: one.name })
-					box.addEventListener('change', () => saveTabFolders([...boxes.values()], box))
-					label = element('label')
-					label.append(box, ' These are tabs')
-				}
-				const item = element('li')
-				item.append(
-					element('span', { textContent: folder.path.join(' / ') || 'Outside any folder' }),
-					element('span', { className: 'of', textContent: folder.count.toLocaleString() + (folder.count === 1 ? ' link' : ' links') }),
-					label)
-				list.append(item)
-			}
-		}
-		if (!exports.length) {
-			list.append(element('li', { textContent: noTabsNote() }))
-		}
-		view.append(list)
-		card.append(view)
-		return card
-	}
-
 	function noTabsNote() {
 		return 'Put a bookmark export in /keeporsweep/tabs to start.'
-	}
-
-	async function saveTabFolders(boxes, changed) {
-		const folders = boxes.filter(({ box }) => box.checked).map(({ path }) => path)
-		try {
-			await saveInTurn(urls.tabsFolders, { folders })
-		} catch (e) {
-			changed.checked = !changed.checked
-			showError('Could not save which folders hold tabs.')
-			return
-		}
-		try {
-			await loadTabs()
-			showError('')
-		} catch (e) {
-			showError('Your tabs could not be loaded. Reload to try again.')
-			return
-		}
-		if (tabSettings) { // show what is saved now, not what was clicked
-			const fresh = tabsSettingsCard(tabExports)
-			tabSettings.replaceWith(fresh)
-			tabSettings = fresh
-			const again = [...fresh.querySelectorAll('input')].find((box) => box.dataset.path === changed.dataset.path)
-			if (again) {
-				again.focus()
-			}
-		}
-	}
-
-	function toggleTabSettings() {
-		if (tabSettings) {
-			tabSettings.remove()
-			tabSettings = null
-		} else {
-			tabSettings = tabsSettingsCard(tabExports)
-			stack.append(tabSettings)
-		}
-		tabButtons()
 	}
 
 	async function loadTabs() {
@@ -1181,29 +1104,22 @@
 		const link = tabPile.pop()
 		tabCurrent = link ? { link, card: tabCard(link, tabPile.length + 1 + tabSkippedCount, tabTotal) } : null
 		if (tabCurrent) {
-			stack.prepend(tabCurrent.card) // under the settings card, if it is open
+			stack.prepend(tabCurrent.card)
 		}
 		message.textContent = !tabExports.length
 			? noTabsNote()
-			: !tabExports.some((one) => one.folders.some((folder) => folder.chosen))
-				? 'Choose the folders that hold your tabs under Settings.'
-				: tabSkippedCount
-					? 'That’s all for now. ' + tabSkippedCount.toLocaleString() + ' skipped: reload to see them again.'
-					: 'That’s all!'
+			: tabSkippedCount
+				? 'That’s all for now. ' + tabSkippedCount.toLocaleString() + ' skipped: reload to see them again.'
+				: 'That’s all!'
 		tabButtons()
 	}
 
 	function tabButtons() {
-		if (tabCurrent) {
-			tabCurrent.card.inert = Boolean(tabSettings)
-		}
-		message.hidden = Boolean(tabCurrent || tabSettings)
-		sweepButton.hidden = Boolean(tabSettings)
-		skipButton.hidden = Boolean(tabSettings)
-		keepButton.textContent = tabSettings ? 'Back' : 'Keep'
-		enable(sweepButton, tabCurrent && !tabSettings)
-		enable(skipButton, tabCurrent && !tabSettings)
-		enable(keepButton, tabCurrent || tabSettings)
+		message.hidden = Boolean(tabCurrent)
+		skipButton.hidden = false
+		enable(sweepButton, tabCurrent)
+		enable(skipButton, tabCurrent)
+		enable(keepButton, tabCurrent)
 		const last = tabDecisions[tabDecisions.length - 1]
 		enable(undoButton, last)
 		undoButton.textContent = !last ? 'Undo'
@@ -1226,12 +1142,6 @@
 	}
 
 	function decideTab(state) {
-		if (tabSettings) {
-			if (state === 'kept') { // Keep is Back here
-				toggleTabSettings()
-			}
-			return
-		}
 		if (!tabCurrent) {
 			return
 		}
@@ -1253,7 +1163,7 @@
 
 	// Out of the pile until a reload; nothing is saved
 	function skipTab() {
-		if (tabSettings || !tabCurrent) {
+		if (!tabCurrent) {
 			return
 		}
 		const { link, card } = tabCurrent
@@ -1321,7 +1231,6 @@
 		skipButton = app.querySelector('.skip')
 		keepButton = app.querySelector('.keep')
 		undoButton = app.querySelector('.undo')
-		const settingsButton = app.querySelector('.settings')
 
 		sweepButton.addEventListener('click', () => actions.sweep())
 		skipButton.addEventListener('click', () => actions.skip())
@@ -1332,7 +1241,6 @@
 			showError('')
 			dismissButton.blur() // back to the page, so the arrow keys work again
 		})
-		settingsButton.addEventListener('click', () => actions.settings())
 		document.addEventListener('keydown', onKey)
 		document.addEventListener('pointerdown', (event) => {
 			if (menu && !menu.contains(event.target)) {
@@ -1342,18 +1250,19 @@
 
 		if (urls.mode === 'tabs') {
 			actions = {
-				keep: () => decideTab('kept'), sweep: () => decideTab('swept'), skip: skipTab, undo: undoTab, settings: toggleTabSettings,
+				keep: () => decideTab('kept'), sweep: () => decideTab('swept'), skip: skipTab, undo: undoTab,
 			}
 			try {
 				await loadTabs()
 			} catch (e) {
 				message.textContent = 'Your tabs could not be loaded. Reload to try again.'
-				return
 			}
-			settingsButton.disabled = false
 			return
 		}
 
+		// Only Files has Settings
+		const settingsButton = app.querySelector('.settings')
+		settingsButton.addEventListener('click', () => actions.settings())
 		try {
 			const response = await fetch(urls.files, {
 				headers: { requesttoken: document.head.dataset.requesttoken },

@@ -34,8 +34,8 @@ class TabsController extends Controller {
 	}
 
 	/**
-	 * The exports with their folders, and every remembered link, after merging in the chosen folders.
-	 * A link is chosen when it is directly in a chosen folder of an export there now.
+	 * The export names, and the remembered links in an export there now, after merging in every link.
+	 * Links whose export is gone stay in tabs.json but are not sent.
 	 */
 	#[NoAdminRequired]
 	public function links(): DataResponse {
@@ -60,41 +60,10 @@ class TabsController extends Controller {
 			$this->save($state);
 		}
 
-		$answer = [];
-		foreach ($exports as $name => $folders) {
-			$answer[] = [
-				'name' => (string)$name,
-				'folders' => array_map(static fn (array $folder): array => [
-					'path' => $folder['path'],
-					'count' => count($folder['links']),
-					'chosen' => TabsStore::isChosen($state, $folder['path']),
-				], $folders),
-			];
-		}
-		$chosen = TabsStore::chosenUrls($state, array_values($exports));
-		$links = array_map(static fn (array $link): array => $link + ['chosen' => isset($chosen[$link['url']])], $state['links']);
-		return new DataResponse(['exports' => $answer, 'links' => $links]);
-	}
-
-	/**
-	 * Remember which folders hold tabs.
-	 *
-	 * @param list<list<string>> $folders paths, each a list of folder names from the top
-	 */
-	#[NoAdminRequired]
-	public function folders(array $folders = []): DataResponse {
-		try {
-			$state = $this->load($this->dir());
-		} catch (\InvalidArgumentException $e) {
-			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_INTERNAL_SERVER_ERROR);
-		}
-		try {
-			$state = TabsStore::setChosen($state, $folders);
-		} catch (\InvalidArgumentException $e) {
-			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
-		}
-		$this->save($state);
-		return new DataResponse(['folders' => $state['folders']]);
+		return new DataResponse([
+			'exports' => array_map('strval', array_keys($exports)),
+			'links' => TabsStore::presentLinks($state, array_values($exports)),
+		]);
 	}
 
 	/**

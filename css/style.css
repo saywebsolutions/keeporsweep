@@ -427,7 +427,7 @@
 	background: var(--color-main-background);
 }
 
-/* Settings and the link to the other part, Files or Tabs */
+/* Files: Settings and the link to Tabs. Tabs: only the link to Files, edge to edge on phones. */
 #keeporsweep .more {
 	position: absolute;
 	right: 24px;

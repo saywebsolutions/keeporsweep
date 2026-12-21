@@ -98,6 +98,17 @@ test('there is no Files | Tabs switch above the card', () => {
 	assert.match(template, /<a class="other" href="<\?php p\(\$_\['filesPage'\]\); \?>">Files<\/a>/)
 })
 
+test('Settings shows only in Files, so in Tabs the Files link has the row to itself', () => {
+	const template = fs.readFileSync(path.join(__dirname, '..', 'templates', 'index.php'), 'utf8')
+	const more = template.slice(template.indexOf('<div class="more">'))
+	const files = more.indexOf("<a class=\"other\" href=\"<?php p($_['filesPage']); ?>\">Files</a>")
+	const otherwise = more.indexOf('<?php } else { ?>')
+	const settings = more.indexOf('class="settings"')
+	const end = more.indexOf('<?php } ?>')
+	assert.ok(files < otherwise && otherwise < settings && settings < end, 'the Settings button is in the Files branch')
+	assert.strictEqual(more.indexOf('class="settings"', settings + 1), -1)
+})
+
 test('the frame is only touched inside the phone and tablet query', () => {
 	const outside = css.replace(mobile, '')
 	assert.doesNotMatch(outside, /#content/)
