@@ -2,6 +2,7 @@
 	'use strict'
 
 	const TEXT_LIMIT = 64 * 1024
+	const ODS = 'application/vnd.oasis.opendocument.spreadsheet'
 
 	// Text that is not filed under text/*
 	const TEXT_TYPES = /^(text\/|message\/rfc822$|application\/(.+\+)?(json|xml|yaml|x-yaml|toml|javascript|x-javascript|typescript|sql|x-sql|x-php|x-sh|x-shellscript|x-perl|x-tex|x-subrip)$)/
@@ -156,7 +157,8 @@
 				throw new Error(response.status)
 			}
 			const { text, cut } = await response.json()
-			pre.textContent = text === '' ? '(Empty document)' : text + (cut ? '\n\n(First 64 KB shown)' : '')
+			const empty = file.mime === ODS ? '(Empty spreadsheet)' : '(Empty document)'
+			pre.textContent = text === '' ? empty : text + (cut ? '\n\n(First 64 KB shown)' : '')
 		} catch (e) {
 			showPicture(view, file)
 		}
@@ -405,6 +407,7 @@
 		if (file.mime === 'image/svg+xml') return showSvg
 		if (file.mime === 'application/pdf' && urls.pdf) return showPdf
 		if (file.mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return showDocx
+		if (file.mime === ODS) return showDocx
 		if (TEXT_TYPES.test(file.mime)) return showText
 		return showPicture
 	}
