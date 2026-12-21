@@ -474,6 +474,16 @@
 		if (!file.folder) {
 			addMenu(link, file)
 		}
+		if (inApp) {
+			// Brave on iOS shows "Cannot Open Page" after a tapped link opens another app, not after a scripted one
+			link.addEventListener('click', (event) => {
+				if (event.defaultPrevented) {
+					return // the click after a long press, stopped by the menu's listener added before this one
+				}
+				event.preventDefault()
+				setTimeout(() => { location.href = urls.iphone + file.id })
+			})
+		}
 		line.append('/', link)
 	}
 

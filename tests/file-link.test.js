@@ -73,6 +73,7 @@ function loadShowPath(userAgent) {
 		trash: '/remote.php/dav/trashbin/alice',
 	})
 	context.__testing.runTimers = () => context.timers.splice(0).forEach((callback) => callback && callback())
+	context.__testing.context = context
 	context.__testing.app = fakeElement('div')
 	context.__testing.setApp(context.__testing.app)
 	return context.__testing
@@ -184,4 +185,55 @@ test('a long press brings up the menu and does not also open the file; a short t
 	assert.strictEqual(app.children[0].className, 'menu')
 	assert.strictEqual(link.dispatch('touchend'), false)
 	assert.strictEqual(link.dispatch('click'), false)
+})
+
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'
+
+test('on iPhone a tap on the file name goes to the Nextcloud app by script after a timer, not as a followed link', () => {
+	const { showPath, runTimers, context } = loadShowPath(IPHONE)
+	const address = 'nextcloud://open-file?user=alice&link=' + encodeURIComponent(ORIGIN + '/index.php/f/') + '1234'
+	const link = nameLink(showPath, { id: 1234, path: '/Photos/Trip & Co #1/ü 50%.jpg', mime: 'image/jpeg' })
+	assert.strictEqual(link.href, address)
+	const before = context.location.href
+	assert.strictEqual(link.dispatch('click'), false, 'the link must not be followed by the tap itself')
+	assert.strictEqual(context.location.href, before, 'the page must not leave inside the tap handler')
+	runTimers()
+	assert.strictEqual(context.location.href, address)
+})
+
+test('on iPhone Open in the menu goes to the Nextcloud app once, after a timer', () => {
+	const { showPath, runTimers, context, app } = loadShowPath(IPHONE)
+	const address = 'nextcloud://open-file?user=alice&link=' + encodeURIComponent(ORIGIN + '/index.php/f/') + '1234'
+	const link = nameLink(showPath, { id: 1234, path: '/Photos/a.jpg', mime: 'image/jpeg' })
+	const before = context.location.href
+	link.dispatch('contextmenu', { clientX: 10, clientY: 20 })
+	app.children[0].children[0].dispatch('click')
+	assert.strictEqual(link.clicked, false, 'the link must not be followed by Open itself')
+	assert.strictEqual(context.location.href, before)
+	assert.strictEqual(context.timers.filter(Boolean).length, 1, 'one navigation only')
+	runTimers()
+	assert.strictEqual(context.location.href, address)
+})
+
+test('on iPhone a long press then the click that follows it does not go to the Nextcloud app', () => {
+	const { showPath, runTimers, context, app } = loadShowPath(IPHONE)
+	const link = nameLink(showPath, { id: 1234, path: '/Photos/a.jpg', mime: 'image/jpeg' })
+	const before = context.location.href
+	link.dispatch('touchstart', { touches: [{ clientX: 10, clientY: 20 }] })
+	runTimers()
+	assert.strictEqual(app.children[0].className, 'menu')
+	assert.strictEqual(link.dispatch('touchend'), false)
+	assert.strictEqual(link.dispatch('click'), false)
+	runTimers()
+	assert.strictEqual(context.location.href, before)
+})
+
+test('on desktop a click on the file name is not stopped and does not navigate by script', () => {
+	const { showPath, runTimers, context } = loadShowPath(DESKTOP)
+	const link = nameLink(showPath, { id: 42, path: '/notes.txt', mime: 'text/plain' })
+	const before = context.location.href
+	assert.strictEqual(link.dispatch('click'), true)
+	runTimers()
+	assert.strictEqual(context.location.href, before)
+	assert.strictEqual(link.target, '_blank')
 })
