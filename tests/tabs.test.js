@@ -47,8 +47,8 @@ function load(fetch) {
 	let source = fs.readFileSync(path.join(__dirname, '..', 'js', 'script.js'), 'utf8')
 	const end = source.lastIndexOf('})()')
 	source = source.slice(0, end)
-		+ '\tglobalThis.__testing = { isWebLink, siteName, countText, tabLinks, tabCard, saveTabState, loadTabs, decideTab, undoTab,'
-		+ ' setUp: (elements) => { ({ stack, message, error, sweepButton, keepButton, undoButton } = elements); urls = elements.urls },'
+		+ '\tglobalThis.__testing = { isWebLink, siteName, countText, tabLinks, tabCard, saveTabState, loadTabs, decideTab, skipTab, undoTab,'
+		+ ' setUp: (elements) => { ({ stack, message, error, sweepButton, skipButton, keepButton, undoButton } = elements); urls = elements.urls },'
 		+ ' toggleTabSettings, state: () => ({ tabPile, tabCurrent, tabDecisions, tabSettings }), saves: () => tabSaves }\n'
 		+ source.slice(end)
 	const context = {
@@ -81,6 +81,7 @@ function setUp(tabs) {
 		error,
 		errorText,
 		sweepButton: fakeElement('button'),
+		skipButton: fakeElement('button'),
 		keepButton: fakeElement('button'),
 		undoButton: fakeElement('button'),
 		urls: { tabsLinks: '/tabs/links', tabsState: '/tabs/state', tabsFolders: '/tabs/folders' },
@@ -290,4 +291,151 @@ test('a folder in two exports has one box, can be unticked, and Settings shows w
 	assert.strictEqual(again.length, 1)
 	assert.strictEqual(again[0].checked, false)
 	assert.strictEqual(again[0].focused, true)
+})
+
+// Three undecided links; every request but GET /tabs/links is recorded
+function skipSetUp(chosen = () => true) {
+	const sent = []
+	const states = {}
+	const tabs = load(async (url, options) => {
+		if (url === '/tabs/links') {
+			return {
+				ok: true,
+				json: async () => ({
+					exports: EXPORTS,
+					links: [1, 2, 3].map((n) => {
+						const link = 'https://example.com/' + n
+						return { url: link, title: 'T' + n, state: states[link] || 'undecided', chosen: chosen(n) }
+					}),
+				}),
+			}
+		}
+		const body = JSON.parse(options.body)
+		sent.push(body)
+		states[body.url] = body.state
+		return { ok: true }
+	})
+	return { tabs, sent, elements: setUp(tabs) }
+}
+
+const countOf = (tabs) => tabs.state().tabCurrent.card.children[1].textContent
+
+test('skip brings up the next link, leaves the count and sends nothing', async () => {
+	const { tabs, sent, elements } = skipSetUp()
+	await tabs.loadTabs()
+	assert.strictEqual(elements.skipButton.hidden, false)
+	assert.strictEqual(elements.skipButton.disabled, false)
+	const first = shown(tabs)
+	assert.strictEqual(countOf(tabs), '3 of 3 undecided')
+	tabs.skipTab()
+	assert.notStrictEqual(shown(tabs), first)
+	assert.strictEqual(countOf(tabs), '3 of 3 undecided')
+	tabs.decideTab('kept')
+	assert.strictEqual(countOf(tabs), '2 of 3 undecided')
+	await tabs.saves()
+	assert.strictEqual(sent.length, 1)
+	assert.strictEqual(sent[0].state, 'kept')
+	assert.strictEqual(tabs.state().tabCurrent.link.state, 'undecided')
+})
+
+test('a skipped link does not come back in the same visit, after undos or a reload of the list', async () => {
+	const { tabs } = skipSetUp()
+	await tabs.loadTabs()
+	const skipped = shown(tabs)
+	tabs.skipTab()
+	const seen = []
+	tabs.decideTab('kept')
+	tabs.undoTab()
+	seen.push(shown(tabs))
+	tabs.decideTab('swept')
+	seen.push(shown(tabs))
+	await tabs.saves()
+	await tabs.loadTabs() // as after a folder change in Settings
+	assert.ok(!tabs.state().tabPile.some((link) => link.url === skipped))
+	seen.push(shown(tabs))
+	assert.ok(!seen.includes(skipped))
+	assert.strictEqual(countOf(tabs), '2 of 3 undecided')
+
+	const fresh = skipSetUp()
+	await fresh.tabs.loadTabs()
+	assert.strictEqual(fresh.tabs.state().tabPile.length + 1, 3, 'a page reload forgets skips')
+})
+
+test('undo brings a skipped link back without a request, and a mix is undone newest first', async () => {
+	const { tabs, sent, elements } = skipSetUp()
+	await tabs.loadTabs()
+	const order = []
+	order.push(shown(tabs))
+	tabs.skipTab()
+	assert.strictEqual(elements.undoButton.textContent, 'Undo Skip')
+	tabs.undoTab()
+	assert.strictEqual(shown(tabs), order[0])
+	assert.strictEqual(tabs.state().tabCurrent.card.classes.has('back-skipped'), true)
+	assert.strictEqual(countOf(tabs), '3 of 3 undecided')
+	await tabs.saves()
+	assert.deepStrictEqual(sent, [])
+
+	tabs.decideTab('kept')
+	order.push(shown(tabs))
+	tabs.skipTab()
+	order.push(shown(tabs))
+	tabs.decideTab('swept')
+	assert.strictEqual(shown(tabs), null)
+	assert.strictEqual(elements.undoButton.textContent, 'Undo Sweep')
+	tabs.undoTab()
+	assert.strictEqual(shown(tabs), order[2])
+	assert.strictEqual(elements.undoButton.textContent, 'Undo Skip')
+	tabs.undoTab()
+	assert.strictEqual(shown(tabs), order[1])
+	assert.strictEqual(elements.undoButton.textContent, 'Undo Keep')
+	tabs.undoTab()
+	assert.strictEqual(shown(tabs), order[0])
+	assert.strictEqual(countOf(tabs), '3 of 3 undecided')
+	await tabs.saves()
+	assert.deepStrictEqual(sent.map((body) => body.state), ['kept', 'swept', 'undecided', 'undecided'])
+})
+
+test('with only skipped links left the note says how many, and undo brings one back', async () => {
+	const { tabs, elements } = skipSetUp()
+	await tabs.loadTabs()
+	tabs.skipTab()
+	tabs.decideTab('kept')
+	const last = shown(tabs)
+	tabs.skipTab()
+	assert.strictEqual(shown(tabs), null)
+	assert.strictEqual(elements.message.hidden, false)
+	assert.strictEqual(elements.message.textContent, 'That’s all for now. 2 skipped: reload to see them again.')
+	assert.strictEqual(elements.skipButton.disabled, true)
+	tabs.skipTab() // nothing on the card: nothing happens
+	assert.strictEqual(tabs.state().tabDecisions.length, 3)
+	tabs.undoTab()
+	assert.strictEqual(shown(tabs), last)
+	assert.strictEqual(elements.message.hidden, true)
+})
+
+test('a skipped link outside the ticked folders is not counted as skipped', async () => {
+	let ticked = () => true
+	const { tabs, elements } = skipSetUp((n) => ticked(n))
+	await tabs.loadTabs()
+	const skipped = Number(shown(tabs).slice(-1))
+	tabs.skipTab()
+	ticked = (n) => n !== skipped
+	await tabs.loadTabs()
+	tabs.decideTab('kept')
+	tabs.decideTab('kept')
+	assert.strictEqual(elements.message.textContent, 'That’s all!')
+})
+
+test('Skip is disabled with no link and hidden in Settings, like Sweep', async () => {
+	const { tabs, elements } = skipSetUp(() => false)
+	await tabs.loadTabs()
+	assert.strictEqual(shown(tabs), null)
+	assert.strictEqual(elements.skipButton.disabled, true)
+	tabs.toggleTabSettings()
+	assert.strictEqual(elements.skipButton.hidden, true)
+	assert.strictEqual(elements.sweepButton.hidden, true)
+	tabs.skipTab()
+	assert.strictEqual(tabs.state().tabDecisions.length, 0)
+	tabs.toggleTabSettings()
+	assert.strictEqual(elements.skipButton.hidden, false)
 })

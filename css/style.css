@@ -107,7 +107,7 @@
 }
 
 /* The next card peeks out from under the current one */
-#keeporsweep .card[inert]:not(.kept, .swept) {
+#keeporsweep .card[inert]:not(.kept, .swept, .skipped) {
 	transform: rotate(-1deg);
 }
 
@@ -138,12 +138,33 @@
 	from { transform: translateX(var(--away)); }
 }
 
+/* A skipped card drops out below and comes back up from there */
+#keeporsweep .skipped {
+	z-index: 1;
+	animation: keeporsweep-leave-down .3s ease-in forwards;
+}
+
+#keeporsweep .back-skipped {
+	z-index: 1;
+	animation: keeporsweep-return-up .3s ease-out;
+}
+
+@keyframes keeporsweep-leave-down {
+	to { transform: translateY(100vh); }
+}
+
+@keyframes keeporsweep-return-up {
+	from { transform: translateY(100vh); }
+}
+
 @media (prefers-reduced-motion: reduce) {
 	#keeporsweep .card { transition: none; }
 	#keeporsweep .kept,
-	#keeporsweep .swept { animation: none; visibility: hidden; }
+	#keeporsweep .swept,
+	#keeporsweep .skipped { animation: none; visibility: hidden; }
 	#keeporsweep .back-kept,
-	#keeporsweep .back-swept { animation: none; }
+	#keeporsweep .back-swept,
+	#keeporsweep .back-skipped { animation: none; }
 }
 
 #keeporsweep .view {
@@ -422,6 +443,7 @@
 	background: var(--color-primary-element);
 }
 
+#keeporsweep .skip,
 #keeporsweep .undo,
 #keeporsweep .settings {
 	color: var(--color-main-text);
@@ -456,7 +478,7 @@
 }
 
 @media (max-width: 500px) {
-	#keeporsweep .actions { gap: 8px; }
+	#keeporsweep .actions { gap: 6px; }
 	#keeporsweep .actions button { padding: 0 4px; }
 }
 

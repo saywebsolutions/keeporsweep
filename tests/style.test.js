@@ -72,3 +72,11 @@ test('a tab link and its title wrap anywhere, so nothing scrolls sideways', () =
 	assert.match(rule(css, '#keeporsweep .tab .link'), /overflow-wrap: anywhere;/)
 	assert.match(rule(css, '#keeporsweep .tab .title'), /overflow-wrap: anywhere;/)
 })
+
+test('four action buttons share one row at 375 px, at least 44 px tall', () => {
+	const narrow = mediaBlock('(max-width: 500px)')
+	const gap = Number(rule(narrow, '#keeporsweep .actions').match(/gap: (\d+)px;/)[1])
+	assert.ok((375 - 3 * gap) / 4 >= 80, 'each button keeps room for its label')
+	assert.match(rule(css, '#keeporsweep .actions button'), /min-height: 44px;/)
+	assert.match(rule(css, '#keeporsweep .skip,\n#keeporsweep .undo,\n#keeporsweep .settings'), /background: var\(--color-main-background\);/)
+})

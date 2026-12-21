@@ -12,7 +12,7 @@
 	const WEB_IMAGES = /^image\/(jpeg|png|gif|webp|avif|bmp)$/
 	const MOVING_IMAGES = /^image\/(gif|webp)$/
 
-	let app, stack, message, error, sweepButton, keepButton, undoButton, template, urls
+	let app, stack, message, error, sweepButton, skipButton, keepButton, undoButton, template, urls
 	let icons = {}
 	// An item is a file, or a folder the user went to: { folder: true, children, … }.
 	// Paths start with a slash; the root folder is '',
@@ -29,8 +29,8 @@
 	let decisions = [] // { file, choice, deleted, pile, time, count }, latest last
 	let sweeps = Promise.resolve() // settles when every sweep so far is done
 	let undoing = false
-	// What the buttons and keys do; Tabs puts in its own
-	let actions = { keep, sweep, undo, settings: () => goTo('') }
+	// What the buttons and keys do; Tabs puts in its own, and only Tabs can skip
+	let actions = { keep, sweep, skip: null, undo, settings: () => goTo('') }
 
 	function element(tag, properties) {
 		return Object.assign(document.createElement(tag), properties)
@@ -1014,6 +1014,9 @@
 		} else if (event.key === 'ArrowLeft' || event.key === 'Delete') {
 			event.preventDefault()
 			actions.sweep()
+		} else if (event.key === 'ArrowDown' && actions.skip) {
+			event.preventDefault()
+			actions.skip()
 		}
 	}
 
@@ -1034,6 +1037,8 @@
 	let tabSettings = null // the settings card, while it is open
 	let tabDecisions = [] // { link, state }, latest last
 	let tabSaves = Promise.resolve() // settles when every save so far is done
+	let tabSkipped = new Set() // URLs skipped in this visit, never saved
+	let tabSkippedCount = 0 // undecided links in ticked folders among them
 
 	function isWebLink(url) {
 		try {
@@ -1162,7 +1167,9 @@
 		tabExports = result.exports
 		const links = tabLinks(result.links)
 		tabTotal = links.length
-		tabPile = shuffle(links.filter((link) => link.state === 'undecided'))
+		const undecided = links.filter((link) => link.state === 'undecided')
+		tabPile = shuffle(undecided.filter((link) => !tabSkipped.has(link.url)))
+		tabSkippedCount = undecided.length - tabPile.length
 		if (tabCurrent) {
 			tabCurrent.card.remove()
 			tabCurrent = null
@@ -1172,7 +1179,7 @@
 
 	function nextTab() {
 		const link = tabPile.pop()
-		tabCurrent = link ? { link, card: tabCard(link, tabPile.length + 1, tabTotal) } : null
+		tabCurrent = link ? { link, card: tabCard(link, tabPile.length + 1 + tabSkippedCount, tabTotal) } : null
 		if (tabCurrent) {
 			stack.prepend(tabCurrent.card) // under the settings card, if it is open
 		}
@@ -1180,7 +1187,9 @@
 			? noTabsNote()
 			: !tabExports.some((one) => one.folders.some((folder) => folder.chosen))
 				? 'Choose the folders that hold your tabs under Settings.'
-				: 'That’s all!'
+				: tabSkippedCount
+					? 'That’s all for now. ' + tabSkippedCount.toLocaleString() + ' skipped: reload to see them again.'
+					: 'That’s all!'
 		tabButtons()
 	}
 
@@ -1190,12 +1199,15 @@
 		}
 		message.hidden = Boolean(tabCurrent || tabSettings)
 		sweepButton.hidden = Boolean(tabSettings)
+		skipButton.hidden = Boolean(tabSettings)
 		keepButton.textContent = tabSettings ? 'Back' : 'Keep'
 		enable(sweepButton, tabCurrent && !tabSettings)
+		enable(skipButton, tabCurrent && !tabSettings)
 		enable(keepButton, tabCurrent || tabSettings)
 		const last = tabDecisions[tabDecisions.length - 1]
 		enable(undoButton, last)
-		undoButton.textContent = !last ? 'Undo' : last.state === 'swept' ? 'Undo Sweep' : 'Undo Keep'
+		undoButton.textContent = !last ? 'Undo'
+			: last.state === 'swept' ? 'Undo Sweep' : last.state === 'skipped' ? 'Undo Skip' : 'Undo Keep'
 	}
 
 	// Lay the link on top of the pile and show it
@@ -1239,12 +1251,31 @@
 		})
 	}
 
+	// Out of the pile until a reload; nothing is saved
+	function skipTab() {
+		if (tabSettings || !tabCurrent) {
+			return
+		}
+		const { link, card } = tabCurrent
+		tabDecisions.push({ link, state: 'skipped' })
+		tabSkipped.add(link.url)
+		tabSkippedCount++
+		leave(card, 'skipped')
+		nextTab()
+	}
+
 	function undoTab() {
 		const decision = tabDecisions.pop()
 		if (!decision) {
 			return
 		}
 		const { link, state } = decision
+		if (state === 'skipped') {
+			tabSkipped.delete(link.url)
+			tabSkippedCount--
+			putTabBack(link, state)
+			return
+		}
 		putTabBack(link, state)
 		saveTabState(link.url, 'undecided').catch(() => {
 			showError('Could not bring back ' + link.url + '. It is still ' + state + '.')
@@ -1287,11 +1318,13 @@
 		message = app.querySelector('.message')
 		error = app.querySelector('.error')
 		sweepButton = app.querySelector('.sweep')
+		skipButton = app.querySelector('.skip')
 		keepButton = app.querySelector('.keep')
 		undoButton = app.querySelector('.undo')
 		const settingsButton = app.querySelector('.settings')
 
 		sweepButton.addEventListener('click', () => actions.sweep())
+		skipButton.addEventListener('click', () => actions.skip())
 		keepButton.addEventListener('click', () => actions.keep())
 		undoButton.addEventListener('click', () => actions.undo())
 		const dismissButton = error.querySelector('.dismiss')
@@ -1308,7 +1341,9 @@
 		}, true)
 
 		if (urls.mode === 'tabs') {
-			actions = { keep: () => decideTab('kept'), sweep: () => decideTab('swept'), undo: undoTab, settings: toggleTabSettings }
+			actions = {
+				keep: () => decideTab('kept'), sweep: () => decideTab('swept'), skip: skipTab, undo: undoTab, settings: toggleTabSettings,
+			}
 			try {
 				await loadTabs()
 			} catch (e) {
